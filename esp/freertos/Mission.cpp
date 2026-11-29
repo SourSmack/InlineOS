@@ -11,15 +11,15 @@ etl::optional< Mission<T> > Mission<T>::create( void (*task)(void*arg) , void * 
 }
 
 template< class T >
- void Mission<T>::_task( void * arg ){
-        auto &instance=  *static_cast<Mission<T>*>( arg ) ;
-        instance.taskRunning = true ;
-        instance.task( arg  ) ;
+void Mission<T>::_task( void * self ){
+    auto &instance = *static_cast<Mission<T>*>( self ) ;
+    instance.task( instance.arg ) ;
 
-        vTaskDelete( instance.taskHandle ) ;
-        instance.taskRunning = false ;
-
-    }
+    // Clear the flag BEFORE deleting: vTaskDelete on the calling task never returns.
+    // `instance` must not be touched afterwards - join() may destroy it right away.
+    instance.taskRunning = false ;
+    vTaskDelete( nullptr ) ;
+}
 
 template< class T >
 uint32_t Mission<T>::checkOnFlags(){
@@ -46,15 +46,23 @@ template< class T >
 bool Mission<T>::join(){
     if ( !taskRunning ) return true ;
     if ( !requestStop() ) return false ;
-    while ( taskRunning ){ Mission<T>::yield(); }
+    // Sleep instead of yield: yield never lets a lower-priority task run.
+    while ( taskRunning ){ vTaskDelay( 1 ) ; }
     return true  ;
 }
 
 template< class T >
 bool Mission<T>::start() {
-    if ( taskRunning) return true ;
-    auto result  = xTaskCreate( _task , "task" , stackSize , arg  , priority , &taskHandle ) ;
-    if ( result != pdPASS ) return false ; 
+    if ( taskRunning ) return true ;
+    if ( task == nullptr ) return false ;
+
+    // Set before creation so a join() right after start() can't miss the running task.
+    taskRunning = true ;
+    auto result  = xTaskCreate( _task , "task" , stackSize , this , priority , &taskHandle ) ;
+    if ( result != pdPASS ) {
+        taskRunning = false ;
+        return false ;
+    }
     return true; 
 } 
 
