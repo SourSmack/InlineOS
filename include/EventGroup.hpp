@@ -7,17 +7,21 @@
 template <class GroupType>
 class EventGroup {
 private:
-    GroupType &eventGroup_t;
+    // GroupType is a handle (e.g. EventGroupHandle_t) - store it by value,
+    // so the object doesn't depend on the lifetime of the caller's variable.
+    GroupType eventGroup_t;
 
 public:
     static uint32_t MAX_DELAY;
 
     static etl::optional<EventGroup> create(GroupType &p_eventGroup, uint32_t bits);
 
-    EventGroup(GroupType &p_eventGroup);
+    explicit EventGroup(GroupType &p_eventGroup);
 
+    // delay in ms; MAX_DELAY waits forever
     bool waitBits(uint32_t message, uint32_t delay);
 
-    static bool setBits(uint32_t message);
+    bool setBits(uint32_t message);
 };
 
+#include "EventGroup.cpp"

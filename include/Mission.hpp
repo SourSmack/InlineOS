@@ -14,7 +14,8 @@ private:
 
     T taskHandle { nullptr };
 
-    bool  taskRunning { false } ;
+    // Written by the task itself and polled by join() from another task.
+    volatile bool taskRunning { false } ;
 
 
 
@@ -27,19 +28,19 @@ private:
 
     static void _task( void * arg );
 
-    union _event { 
-        struct  {
-            uint32_t : 29 ;
-            uint32_t stop   : 1;
-            uint32_t pause  : 1;
-            uint32_t resume : 1;
-        } flags ;
-        uint32_t bits ;
+    // Notification bit masks reserved by Mission (top 3 bits of the notification value).
+    struct _eventFlags {
+        uint32_t stop ;
+        uint32_t pause ;
+        uint32_t resume ;
+    };
+    struct _event {
+        _eventFlags flags ;
     };
 
 public:
 
-    inline static _event event = {0, 0, 0  };    
+    static constexpr _event event { { 1u << 29 , 1u << 30 , 1u << 31 } };
 
     static  unsigned long MAX_DELAY ;
 
