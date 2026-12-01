@@ -3,8 +3,9 @@
 #include <cstdint>
 #include "Mission.hpp"
 
+
 template<
-    class T ,
+    class Mission_t  ,
     class Self,
     bool (*TransportData)(Self&),
     bool (*DestinationAvailable)(Self&) = nullptr,
@@ -19,12 +20,12 @@ public:
     };
 
 private:
-    Mission<T> &task;
+    Mission_t &task;
 
-    static void transfer(void * context);
+    static void transfer(typename Mission_t::Context &ctx, void * context);
 
 public:
-    explicit Courier(Mission<T> &p_task);
+    explicit Courier( Mission_t &p_task);
 
     bool pauseTransfer();
     bool stopTransfer();
