@@ -6,66 +6,54 @@
 #include "etl/vector.h"
 #include "etl/atomic.h"
 
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "EventGroup.hpp"
-
+#include "BitMask.hpp"
 
 // ---------------------------------------------------------------- event layouts
 //
-// A layout is a union { struct { named bit-fields }; uint32_t bits; } - bit names only,
-// the bits themselves live in kernel objects (child's TCB / Mission's event group).
-// Users can pass their own layouts to add named bits next to the ones Mission needs.
-// Not checkable at compile time: that the struct is anonymous and where the bits are placed.
+// A layout is a BitMask<Self> implementation whose named bits are static constants
+// (Self::stop, Self::pause, ...). The bits themselves live in kernel objects
+// (child's TCB / Mission's event group). Users can pass their own layouts to add
+// named bits next to the ones Mission needs.
 
 template< class E >
 concept MissionEventLayout =
-    std::is_union_v< E > &&
+    std::derived_from< E , BitMask< E > > &&
     sizeof( E ) == sizeof( uint32_t ) &&
-    std::is_trivially_copyable_v< E > &&
-    requires( E e ) {
-        { e.bits } -> std::same_as< uint32_t& > ;
-    };
+    std::is_trivially_copyable_v< E > ;
 
 // Parent -> child (notification value in the child's TCB): Mission needs `stop`.
 template< class E >
-concept ParentToChildEventLayout = MissionEventLayout< E > && requires( E e ) { e.stop = 1u ; };
+concept FromParentEventLayout =
+    MissionEventLayout< E > &&
+    requires { { E::stop } -> std::same_as< const E& > ; } ;
 
-// Child -> parent (Mission's event group, only the low 24 bits are usable): Mission needs `finished`.
+// Child -> parent (Mission's event group): Mission needs `finished` and `reserved`
+// (bits the child may never set - their meaning is defined by the implementation),
+// `finished` must not lie in the reserved bits.
+// Default layouts (fromParentEvent / fromChildEvent) are provided by the implementation.
 template< class E >
-concept ChildToParentEventLayout = MissionEventLayout< E > && requires( E e ) { e.finished = 1u ; };
-
-union DefaultParentToChildEvent {
-    struct {
-        uint32_t freeSpace : 29 ;
-        uint32_t stop      : 1 ;
-        uint32_t pause     : 1 ;
-        uint32_t resume    : 1 ;
-    };
-    uint32_t bits ;
-};
-
-union DefaultChildToParentEvent {
-    struct {
-        uint32_t freeSpace : 23 ;
-        uint32_t finished  : 1 ;
-        uint32_t           : 8 ;   // reserved by FreeRTOS event groups
-    };
-    uint32_t bits ;
-};
+concept FromChildEventLayout =
+    MissionEventLayout< E > &&
+    requires {
+        { E::finished } -> std::same_as< const E& > ;
+        { E::reserved } -> std::same_as< const E& > ;
+    } &&
+    ( E::finished.bits != 0u ) &&
+    ( ( E::finished.bits & E::reserved.bits ) == 0u ) ;
 
 
 template<
-    class T ,
-    ParentToChildEventLayout ParentToChild = DefaultParentToChildEvent ,
-    ChildToParentEventLayout ChildToParent = DefaultChildToParentEvent
+    class TaskHandle_t  ,
+    class EventGroup_t , 
+    FromParentEventLayout FromParent ,
+    FromChildEventLayout FromChild
 >
 class Mission {
 public:
 
-    using parentToChildEvent = ParentToChild ;
-    using childToParentEvent = ChildToParent ;
-    static_assert( !std::same_as< parentToChildEvent , childToParentEvent > ,
+    using fromParentEvent = FromParent ;
+    using fromChildEvent = FromChild ;
+    static_assert( !std::same_as< fromParentEvent , fromChildEvent > ,
                    "parent->child and child->parent layouts must be different types (direction safety)" );
 
     // Child's view of the Mission - the only thing the task function gets.
@@ -73,8 +61,8 @@ public:
     class Context {
     public:
         bool stopRequested() ;
-        bool waitForNotify( const parentToChildEvent mask , const uint32_t p_delay ) ;
-        bool notifyParent( const childToParentEvent event ) ;
+        bool waitForNotify( const fromParentEvent mask , const uint32_t p_delay ) ;
+        bool notifyParent( const fromChildEvent event ) ;
 
         void waitMS( const uint32_t ms ) { Mission::waitMS( ms ) ; }
         void yield() { Mission::yield() ; }
@@ -88,7 +76,7 @@ public:
 private:
     friend class FREERTOSTest ;
 
-    T taskHandle { nullptr };
+    TaskHandle_t taskHandle { nullptr };
 
 
     volatile bool taskRunning { false } ;
@@ -102,7 +90,7 @@ private:
     uint32_t stackSize ;
     uint32_t priority ;
 
-    EventGroup< EventGroupHandle_t > childToParentEvents {} ;
+    EventGroup_t fromChildEvents {} ;
 
     Context ctx { *this } ;
 
@@ -110,8 +98,10 @@ private:
 
     static void _trampolineTask( void * self );
 
-    static uint32_t childToParentFreeSpaceMask() ;
-    static uint32_t finishedBit() ;
+    // Everything the child may set: event group bits except `finished` and the reserved bits.
+    static constexpr uint32_t fromChildFreeSpaceMask() {
+        return ( ~( fromChildEvent::finished | fromChildEvent::reserved ) ).bits ;
+    }
 
 
 public:
@@ -131,7 +121,7 @@ public:
     Mission( const Mission & ) = delete ;
     Mission &operator=( const Mission & ) = delete ;
 
-    bool notify( const parentToChildEvent message ) ;
+    bool notify( const fromParentEvent message ) ;
 
     bool requestStop()  ;
     // Requests stop and waits (ms) until the task function returns.
@@ -141,9 +131,9 @@ public:
     bool isRunning();
 
     // Waits for all the child's bits in `mask` (without `finished`) and clears them.
-    bool waitForChild( const childToParentEvent mask , const uint32_t ms ) ;
+    bool waitForChild( const fromChildEvent mask , const uint32_t ms ) ;
     // Returns and clears the child's bits (without `finished`) without blocking.
-    childToParentEvent checkChild() ;
+    fromChildEvent checkChild() ;
 
     static void waitMS( const uint32_t ms ) ;
 

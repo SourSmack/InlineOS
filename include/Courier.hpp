@@ -12,13 +12,6 @@ template<
     bool (*SourceAvailable)(Self&) = nullptr
 >
 class Courier {
-public:
-    enum : uint32_t {
-        sourceExhaustion      = 1 << 1,
-        destinationExhaustion = 1 << 2,
-        transferExhaustion    = 1 << 3
-    };
-
 private:
     Mission_t &task;
 
@@ -31,7 +24,9 @@ public:
     bool stopTransfer();
     bool startTransfer();
 
-    uint32_t verifyStatus(uint32_t status = 0);
+    // Empty `status`: returns and clears the reported bits.
+    // Otherwise: returns `status` if all its bits were reported (and clears them), an empty event if not.
+    typename Mission_t::fromChildEvent verifyStatus(typename Mission_t::fromChildEvent status = {});
 };
 
 
