@@ -5,7 +5,7 @@
 
 
 template<
-    class Mission_t  ,
+    class Mission_t  , 
     class Self,
     bool (*TransportData)(Self&),
     bool (*DestinationAvailable)(Self&) = nullptr,
@@ -13,12 +13,12 @@ template<
 >
 class Courier {
 private:
-    Mission_t &task;
 
     static void transfer(typename Mission_t::Context &ctx, void * context);
 
+    Mission_t task{ transfer , this   } ;
 public:
-    explicit Courier( Mission_t &p_task);
+    
 
     bool pauseTransfer();
     bool stopTransfer();

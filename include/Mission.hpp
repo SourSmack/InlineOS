@@ -87,8 +87,8 @@ private:
 
     void (*task)( Context& , void* ) ;
     void * arg ;
-    uint32_t stackSize ;
-    uint32_t priority ;
+    uint32_t stackSize { 2048 } ;
+    uint32_t priority { 4 } ;
 
     EventGroup_t fromChildEvents {} ;
 
