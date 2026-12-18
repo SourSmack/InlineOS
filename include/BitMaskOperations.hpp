@@ -1,18 +1,40 @@
 #pragma once
 #include <cstdint>
 
-// CRTP base for typed 32-bit masks. Implementations derive from BitMask<Self>,
-// inherit the constructors (`using BitMask::BitMask;`) and declare their named bits
-// as static constants, e.g. `Self::stop | Self::pause`.
+/**
+ * CRTP base for typed 32-bit masks. Two masks of different types can't be mixed, so a bit meant
+ * for one direction or module can't be sent to another by mistake.
+ *
+ * A mask derives from BitMaskOperations< Self >, inherits the constructors and declares its named
+ * bits as static constants.
+ *
+ * @param Derived The mask type itself.
+ *
+ * Example usage:
+ * @code{c}
+ * struct MyEvent : BitMaskOperations< MyEvent > {
+ *     using BitMaskOperations::BitMaskOperations ;
+ *     static const MyEvent ready , failed ;
+ * };
+ * inline constexpr MyEvent MyEvent::ready  { 1u << 0 } ;
+ * inline constexpr MyEvent MyEvent::failed { 1u << 1 } ;
+ *
+ * MyEvent both = MyEvent::ready | MyEvent::failed ;
+ * @endcode
+ */
 template <typename Derived>
-struct BitMask {
+struct BitMaskOperations {
     uint32_t bits = 0;
 
-    //-------------------------------------------Constructors 
-    constexpr BitMask() noexcept = default;
-    constexpr explicit BitMask(uint32_t raw) noexcept : bits(raw) {}
+    /*-----------------------------------------------------------*/
 
-    //---------------------------------------------------------------------------------Methods 
+    /* Constructors */
+    constexpr BitMaskOperations() noexcept = default;
+    constexpr explicit BitMaskOperations(uint32_t raw) noexcept : bits(raw) {}
+
+    /*-----------------------------------------------------------*/
+
+    /* Methods */
     [[nodiscard]] friend constexpr Derived operator|(Derived lhs, Derived rhs) noexcept {
         return Derived{lhs.bits | rhs.bits};
     }

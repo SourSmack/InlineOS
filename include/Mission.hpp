@@ -1,108 +1,265 @@
 #pragma once
 #include <cstdint>
-#include <concepts>
 #include <type_traits>
 #include "etl/optional.h"
 #include "etl/vector.h"
 #include "etl/atomic.h"
 
-#include "BitMask.hpp"
+#include "BitMaskOperations.hpp"
 
-// ---------------------------------------------------------------- event layouts
-//
-// A layout is a BitMask<Self> implementation whose named bits are static constants
-// (Self::stop, Self::pause, ...). The bits themselves live in kernel objects
-// (execution's TCB / Mission's event group). Users can pass their own layouts to add
-// named bits next to the ones Mission needs.
+/*-----------------------------------------------------------*/
 
-template< class E >
-concept MissionEventLayout =
-    std::derived_from< E , BitMask< E > > &&
-    sizeof( E ) == sizeof( uint32_t ) &&
-    std::is_trivially_copyable_v< E > ;
+/**
+ * Event layouts.
+ *
+ * A layout is a BitMaskOperations< Self > type whose named bits are static constants
+ * ( Self::stopMission , Self::pauseMission , ... ). The bits themselves live in kernel objects:
+ * the notification value in the execution's TCB and the event group of the Mission.
+ *
+ * Pass your own layouts to add named bits next to the ones Mission needs. The default layouts
+ * ( fromMissionEvent , fromExecutionEvent ) are provided by the implementation.
+ */
+namespace Concept {
+    /**
+     * true if E can be used as an event layout: it derives from BitMaskOperations< E >, is 32 bits
+     * wide and trivially copyable.
+     */
+    template< class E >
+    inline constexpr bool MissionEventLayout =
+        std::is_base_of_v< BitMaskOperations< E > , E > &&
+        std::is_convertible_v< const E* , const BitMaskOperations< E >* > &&
+        sizeof( E ) == sizeof( uint32_t ) &&
+        std::is_trivially_copyable_v< E > ;
 
-// Caller -> execution (notification value in the execution's TCB): Mission needs `stop`.
-template< class E >
-concept FromCallerEventLayout =
-    MissionEventLayout< E > &&
-    requires { { E::stop } -> std::same_as< const E& > ; } ;
+    namespace detail {
+        template< class E , class = void >
+        struct HasStopMission : std::false_type {} ;
+        template< class E >
+        struct HasStopMission< E , std::void_t< decltype( ( E::stopMission ) ) > >
+            : std::is_same< decltype( ( E::stopMission ) ) , const E& > {} ;
 
-// Execution -> caller (Mission's event group): Mission needs `finished` and `reserved`
-// (bits the execution may never set - their meaning is defined by the implementation),
-// `finished` must not lie in the reserved bits.
-// Default layouts (fromCallerEvent / fromExecutionEvent) are provided by the implementation.
-template< class E >
-concept FromExecutionEventLayout =
-    MissionEventLayout< E > &&
-    requires {
-        { E::finished } -> std::same_as< const E& > ;
-        { E::reserved } -> std::same_as< const E& > ;
-    } &&
-    ( E::finished.bits != 0u ) &&
-    ( ( E::finished.bits & E::reserved.bits ) == 0u ) ;
+        template< class E , class = void >
+        struct HasExecutionBits : std::false_type {} ;
+        template< class E >
+        struct HasExecutionBits< E , std::void_t< decltype( ( E::missionFinished ) ) , decltype( ( E::reservedEventBits ) ) > >
+            : std::bool_constant< std::is_same_v< decltype( ( E::missionFinished ) ) , const E& > &&
+                                  std::is_same_v< decltype( ( E::reservedEventBits ) ) , const E& > > {} ;
+
+        /* the values are read only when the layout has both bits */
+        template< class E , class = void >
+        struct IsFromExecutionEventLayout : std::false_type {} ;
+        template< class E >
+        struct IsFromExecutionEventLayout< E , std::enable_if_t< MissionEventLayout< E > && HasExecutionBits< E >::value > >
+            : std::bool_constant< ( E::missionFinished.bits != 0u ) &&
+                                  ( ( E::missionFinished.bits & E::reservedEventBits.bits ) == 0u ) > {} ;
+    }
+
+    /**
+     * true if E is a Mission -> execution layout ( notification value in the execution's TCB ).
+     *
+     * Mission needs the bit `stopMission`.
+     */
+    template< class E >
+    inline constexpr bool FromMissionEventLayout =
+        MissionEventLayout< E > && detail::HasStopMission< E >::value ;
+
+    /**
+     * true if E is an execution -> Mission layout ( event group of the Mission ).
+     *
+     * Mission needs the bit `missionFinished` and the mask `reservedEventBits`: bits the execution
+     * may never set, their meaning is defined by the implementation. `missionFinished` must not
+     * lie in the reserved bits.
+     */
+    template< class E >
+    inline constexpr bool FromExecutionEventLayout = detail::IsFromExecutionEventLayout< E >::value ;
+}
 
 
-// ---------------------------------------------------------------- bundle
-//
-// Everything Mission is built from comes in one type (a bundle):
-//   TaskHandle    - task handle of the platform
-//   EventGroup    - execution -> caller event group ( setBits / clearBits / waitBits )
-//   FromCaller    - caller -> execution layout ( FromCallerEventLayout )
-//   FromExecution - execution -> caller layout ( FromExecutionEventLayout )
-// Default: DefaultMissionBundle , provided by the implementation ( esp/freertos/Mission.cpp ).
-// Swap one type: derive from the default and replace that member , e.g.
-//   struct MyBundle : DefaultMissionBundle { using FromCaller = MyFromCallerEvent ; } ;
-// Fully custom: MissionBundleFactory< TaskHandle , EventGroup , FromCaller , FromExecution >.
-template< class B >
-concept MissionBundle =
-    requires {
-        typename B::TaskHandle ;
-        typename B::EventGroup ;
-        typename B::FromCaller ;
-        typename B::FromExecution ;
-    } &&
-    FromCallerEventLayout< typename B::FromCaller > &&
-    FromExecutionEventLayout< typename B::FromExecution > ;
+/*-----------------------------------------------------------*/
 
+/**
+ * Bundles.
+ *
+ * Mission is built from two bundles of types.
+ *
+ * Platform, what it runs on:
+ * - TaskHandle: task handle of the platform.
+ * - EventGroup: execution -> Mission event group with setBits(), clearBits() and waitBits().
+ *
+ * Behaviour, how it works:
+ * - FromMission: Mission -> execution layout ( Concept::FromMissionEventLayout ).
+ * - FromExecution: execution -> Mission layout ( Concept::FromExecutionEventLayout ).
+ *
+ * The defaults DefaultMissionPlatformBundle and DefaultMissionBehaviourBundle are provided by the
+ * implementation ( esp/freertos/Mission.cpp ). To swap one type, derive from the default and
+ * replace that member. A fully custom bundle is made with MissionPlatformBundle or
+ * MissionBehaviourBundle.
+ *
+ * Example usage:
+ * @code{c}
+ * struct MyBehaviour : DefaultMissionBehaviourBundle { using FromMission = MyFromMissionEvent ; } ;
+ *
+ * using MyMission = Mission< DefaultMissionPlatformBundle , MyBehaviour > ;
+ * @endcode
+ */
+namespace Concept {
+    namespace detail {
+        template< class P , class = void >
+        struct IsMissionPlatform : std::false_type {} ;
+        template< class P >
+        struct IsMissionPlatform< P , std::void_t< typename P::TaskHandle , typename P::EventGroup > > : std::true_type {} ;
+
+        template< class B , class = void >
+        struct IsMissionBehaviour : std::false_type {} ;
+        template< class B >
+        struct IsMissionBehaviour< B , std::void_t< typename B::FromMission , typename B::FromExecution > >
+            : std::bool_constant< FromMissionEventLayout< typename B::FromMission > &&
+                                  FromExecutionEventLayout< typename B::FromExecution > > {} ;
+    }
+
+    /**
+     * true if P can be the Platform of a Mission: it provides TaskHandle and EventGroup.
+     */
+    template< class P >
+    inline constexpr bool MissionPlatform = detail::IsMissionPlatform< P >::value ;
+
+    /**
+     * true if B can be the Behaviour of a Mission: it provides valid FromMission and FromExecution
+     * layouts.
+     */
+    template< class B >
+    inline constexpr bool MissionBehaviour = detail::IsMissionBehaviour< B >::value ;
+}
+
+/**
+ * Fully custom Platform bundle of a Mission.
+ *
+ * @param TaskHandle_t Task handle of the platform.
+ * @param EventGroup_t Event group type.
+ */
 template<
     class TaskHandle_t ,
-    class EventGroup_t ,
-    class FromCaller_t ,
+    class EventGroup_t
+>
+struct MissionPlatformBundle {
+    using TaskHandle = TaskHandle_t ;
+    using EventGroup = EventGroup_t ;
+};
+
+/**
+ * Fully custom Behaviour bundle of a Mission.
+ *
+ * @param FromMission_t Mission -> execution layout.
+ * @param FromExecution_t Execution -> Mission layout.
+ */
+template<
+    class FromMission_t ,
     class FromExecution_t
 >
-struct MissionBundleFactory {
-    using TaskHandle    = TaskHandle_t ;
-    using EventGroup    = EventGroup_t ;
-    using FromCaller    = FromCaller_t ;
+struct MissionBehaviourBundle {
+    using FromMission   = FromMission_t ;
     using FromExecution = FromExecution_t ;
 };
 
 
-template< MissionBundle Bundle >
+/**
+ * A task together with its two-way signalling.
+ *
+ * The owner of the Mission starts and stops the task and sends it events. The task function only
+ * gets an Execution, its own view of the Mission, so it can't start, join or stop itself.
+ *
+ * The object must never be copied or moved, because the task refers to it. The destructor stops
+ * the task and waits for it.
+ *
+ * @param Platform What it runs on, see Concept::MissionPlatform.
+ * @param Behaviour How it works, see Concept::MissionBehaviour.
+ *
+ * Example usage:
+ * @code{c}
+ * using MyMission = Mission< DefaultMissionPlatformBundle , DefaultMissionBehaviourBundle > ;
+ *
+ * void blink( MyMission::Execution &execution , void *arg )
+ * {
+ *     while ( !execution.stopRequested() ) {
+ *         toggleLed() ;
+ *         execution.waitMS( 500 ) ;
+ *     }
+ * }
+ *
+ * MyMission mission { blink , nullptr } ;
+ *
+ * mission.start() ;
+ * // ...
+ * mission.join() ;    // requests the stop and waits for blink() to return
+ * @endcode
+ */
+template< class Platform , class Behaviour >
 class Mission {
+    static_assert( Concept::MissionPlatform< Platform > , "Mission: Platform must provide TaskHandle , EventGroup" ) ;
+    static_assert( Concept::MissionBehaviour< Behaviour > , "Mission: Behaviour must provide FromMission ( Concept::FromMissionEventLayout ) , FromExecution ( Concept::FromExecutionEventLayout )" ) ;
+
 public:
 
-    using taskHandle_t = typename Bundle::TaskHandle ;
-    using eventGroup_t = typename Bundle::EventGroup ;
-    using fromCallerEvent = typename Bundle::FromCaller ;
-    using fromExecutionEvent = typename Bundle::FromExecution ;
-    static_assert( !std::same_as< fromCallerEvent , fromExecutionEvent > ,
-                   "caller->execution and execution->caller layouts must be different types (direction safety)" );
+    using taskHandle_t = typename Platform::TaskHandle ;
+    using eventGroup_t = typename Platform::EventGroup ;
+    using fromMissionEvent = typename Behaviour::FromMission ;
+    using fromExecutionEvent = typename Behaviour::FromExecution ;
+    static_assert( !std::is_same_v< fromMissionEvent , fromExecutionEvent > ,
+                   "Mission->execution and execution->Mission layouts must be different types (direction safety)" );
 
-    // Execution's view of the Mission - the only thing the task function gets.
-    // The execution can't start/join/stop its own task, the caller can't call these.
-    class Context {
+    /**
+     * The execution's view of the Mission, the only thing the task function gets. Its methods may
+     * only be called from that task.
+     */
+    class Execution {
     public:
+        /**
+         * Checks, without blocking, whether the owner asked the execution to stop. The task
+         * function should return soon after this returns true.
+         *
+         * The request is cleared by reading it, so it is reported only once.
+         *
+         * @return true if a stop was requested.
+         */
         bool stopRequested() ;
-        bool waitForNotify( const fromCallerEvent mask , const uint32_t p_delay ) ;
-        bool notifyCaller( const fromExecutionEvent event ) ;
 
+        /**
+         * Blocks until the Mission sends an event from `mask`, then clears the bits of `mask`.
+         *
+         * @param mask Events to wait for. One of them is enough.
+         * @param p_delay Maximum time to wait, in milliseconds. MAX_DELAY waits forever, 0 only
+         *   checks.
+         *
+         * @return true if at least one of the events was received. false if the time ran out, or
+         *   if the task was woken by an event outside `mask`.
+         */
+        bool waitForMissionEvents( const fromMissionEvent mask , const uint32_t p_delay ) ;
+
+        /**
+         * Sends events to the Mission. `missionFinished` and the reserved bits are removed from
+         * `event`.
+         *
+         * @param event Events to set in the event group of the Mission.
+         *
+         * @return true if the events were set, false if nothing was left to set.
+         */
+        bool notifyMission( const fromExecutionEvent event ) ;
+
+        /**
+         * Blocks the execution, see Mission::waitMS().
+         *
+         * @param ms Time to wait, in milliseconds.
+         */
         void waitMS( const uint32_t ms ) { Mission::waitMS( ms ) ; }
+
+        /**
+         * Lets other ready tasks of the same priority run, see Mission::yield().
+         */
         void yield() { Mission::yield() ; }
 
     private:
         friend Mission ;
-        explicit Context( Mission &p_mission ) : mission( p_mission ) {}
+        explicit Execution( Mission &p_mission ) : mission( p_mission ) {}
         Mission &mission ;
     };
 
@@ -113,27 +270,27 @@ private:
 
 
     volatile bool taskRunning { false } ;
-    // Caller-side only: a started run that hasn't been joined yet.
+    /* Owner-side only: a started run that hasn't been joined yet. */
     bool joinable { false } ;
 
 
 
-    void (*task)( Context& , void* ) ;
+    void (*task)( Execution& , void* ) ;
     void * arg ;
     uint32_t stackSize { 2048 } ;
     uint32_t priority { 4 } ;
 
     eventGroup_t fromExecutionEvents {} ;
 
-    Context ctx { *this } ;
+    Execution execution { *this } ;
 
 
 
     static void _trampolineTask( void * self );
 
-    // Everything the execution may set: event group bits except `finished` and the reserved bits.
+    /* Everything the execution may set: event group bits except `missionFinished` and the reserved bits. */
     static constexpr uint32_t fromExecutionFreeSpaceMask() {
-        return ( ~( fromExecutionEvent::finished | fromExecutionEvent::reserved ) ).bits ;
+        return ( ~( fromExecutionEvent::missionFinished | fromExecutionEvent::reservedEventBits ) ).bits ;
     }
 
 
@@ -141,10 +298,28 @@ public:
 
     static  unsigned long MAX_DELAY ;
 
-    Mission( void (*p_task)( Context& , void* ) , void * p_arg ,  uint32_t p_stackSize , uint32_t p_priority ) ;
-    // stackSize / priority keep their defaults.
-    Mission( void (*p_task)( Context& , void* ) , void * p_arg ) ;
+    /**
+     * Creates a Mission without starting it, see start().
+     *
+     * @param p_task Task function. The execution ends when it returns.
+     * @param p_arg Argument passed to the task function. It must outlive the execution.
+     * @param p_stackSize Stack size, in the unit of the platform's task creation function
+     *   ( ESP-IDF: bytes ).
+     * @param p_priority Priority of the task.
+     */
+    Mission( void (*p_task)( Execution& , void* ) , void * p_arg ,  uint32_t p_stackSize , uint32_t p_priority ) ;
 
+    /**
+     * Same as above, with the default stack size ( 2048 ) and priority ( 4 ).
+     *
+     * @param p_task Task function. The execution ends when it returns.
+     * @param p_arg Argument passed to the task function. It must outlive the execution.
+     */
+    Mission( void (*p_task)( Execution& , void* ) , void * p_arg ) ;
+
+    /**
+     * Stops the execution and waits until it finishes, trying join() up to 5 times.
+     */
     ~Mission(){
         auto i{ 5 } ;
         while( i--){
@@ -152,29 +327,93 @@ public:
         }
     }
 
-    // Context and the event group refer to this object - it must never be copied or moved.
+    /* Execution and the event group refer to this object - it must never be copied or moved. */
     Mission( const Mission & ) = delete ;
     Mission &operator=( const Mission & ) = delete ;
 
-    bool notify( const fromCallerEvent message ) ;
+    /**
+     * Sends events to the execution. May only be called after start() created the task.
+     *
+     * @param message Events to set in the notification value of the task.
+     *
+     * @return true if the events were sent.
+     */
+    bool notifyExecution( const fromMissionEvent message ) ;
 
-    bool requestStop()  ;
-    // Requests stop and waits (ms) until the task function returns.
+    /**
+     * Asks the execution to stop, without waiting for it. Use join() to stop it and wait.
+     *
+     * @return true if the request was sent.
+     */
+    bool requestExecutionStop()  ;
+
+    /**
+     * Asks the execution to stop and blocks until the task function returns.
+     *
+     * @param ms Maximum time to wait, in milliseconds. MAX_DELAY waits forever.
+     *
+     * @return true if the execution finished, or if there was nothing to join. false if the
+     *   request failed or the time ran out; join() can then be called again.
+     */
     bool join( const uint32_t ms = MAX_DELAY );
 
+    /**
+     * Creates the task and runs the task function in it.
+     *
+     * @return true if the task was created or is already running. false if there is no task
+     *   function or the task couldn't be created.
+     */
     bool start() ;
+
+    /**
+     * Checks whether the task function is running.
+     *
+     * @return true from start() until the task function returns.
+     */
     bool isRunning();
 
-    // Waits for all the execution's bits in `mask` (without `finished`) and clears them.
-    bool waitForExecution( const fromExecutionEvent mask , const uint32_t ms ) ;
-    // Returns and clears the execution's bits (without `finished`) without blocking.
-    fromExecutionEvent checkExecution() ;
+    /**
+     * Blocks until the execution has sent ALL events from `mask`, then clears them.
+     * `missionFinished` and the reserved bits are removed from `mask`.
+     *
+     * @param mask Events to wait for.
+     * @param ms Maximum time to wait, in milliseconds. MAX_DELAY waits forever, 0 only checks.
+     *
+     * @return true if all the events were received. false if the time ran out or nothing was left
+     *   to wait for.
+     */
+    bool waitForExecutionEvents( const fromExecutionEvent mask , const uint32_t ms ) ;
 
-    // Execution -> caller event group of this Mission (it lives here).
+    /**
+     * Takes all events sent by the execution, without blocking. `missionFinished` and the reserved
+     * bits are left alone.
+     *
+     * All the free bits are cleared, including the ones set by other code through eventGroup().
+     *
+     * @return The events that were set.
+     */
+    fromExecutionEvent takeExecutionEvents() ;
+
+    /**
+     * Returns the execution -> Mission event group, which lives in this object.
+     *
+     * Any code may set and read the free bits. `missionFinished` and the reserved bits belong to
+     * Mission, join() depends on them.
+     *
+     * @return Reference to the event group.
+     */
     eventGroup_t &eventGroup() ;
 
+    /**
+     * Blocks the calling task.
+     *
+     * @param ms Time to wait, in milliseconds.
+     */
     static void waitMS( const uint32_t ms ) ;
 
+    /**
+     * Lets other ready tasks of the same priority run.
+     */
     static void yield() ;
 };
 

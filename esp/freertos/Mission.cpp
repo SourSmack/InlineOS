@@ -1,103 +1,208 @@
+/* Platform headers and default layouts of the esp/freertos implementation. */
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "EventGroup.hpp"
 
 
-template< class T >
-unsigned long Mission<T>::MAX_DELAY = portMAX_DELAY;
+/*-----------------------------------------------------------*/
 
-template< class T >
-etl::optional< Mission<T> > Mission<T>::create( void (*task)(void*arg) , void * arg ,  uint32_t stackSize , uint32_t priority )  {
-    Mission<T> tmp{ task ,arg , stackSize , priority } ;
-    
-    return tmp;
+/**
+ * Default Mission -> execution layout: notification value in the execution's TCB, all 32 bits
+ * usable.
+ */
+struct fromMissionEvent : BitMaskOperations< fromMissionEvent > {
+    using BitMaskOperations::BitMaskOperations ; /* inheriting constructors */
+    static const fromMissionEvent freeEventBits , stopMission , pauseMission , resumeMission ;
+};
+inline constexpr fromMissionEvent fromMissionEvent::freeEventBits { 0x1FFFFFFFu } ;
+inline constexpr fromMissionEvent fromMissionEvent::stopMission   { 1u << 29 } ;
+inline constexpr fromMissionEvent fromMissionEvent::pauseMission  { 1u << 30 } ;
+inline constexpr fromMissionEvent fromMissionEvent::resumeMission { 1u << 31 } ;
+static_assert( ( fromMissionEvent::freeEventBits | fromMissionEvent::stopMission | fromMissionEvent::pauseMission | fromMissionEvent::resumeMission ).bits == 0xFFFFFFFFu ) ;
+
+/**
+ * Default execution -> Mission layout: FreeRTOS event group of the Mission. FreeRTOS reserves the
+ * top 8 bits.
+ */
+struct fromExecutionEvent : BitMaskOperations< fromExecutionEvent > {
+    using BitMaskOperations::BitMaskOperations ;
+    static const fromExecutionEvent freeEventBits , missionFinished , reservedEventBits ;
+};
+inline constexpr fromExecutionEvent fromExecutionEvent::freeEventBits     { 0x007FFFFFu } ;
+inline constexpr fromExecutionEvent fromExecutionEvent::missionFinished   { 1u << 23 } ;
+inline constexpr fromExecutionEvent fromExecutionEvent::reservedEventBits { 0xFF000000u } ; /* top 8 bits of a FreeRTOS event group */
+static_assert( ( fromExecutionEvent::freeEventBits | fromExecutionEvent::missionFinished | fromExecutionEvent::reservedEventBits ).bits == 0xFFFFFFFFu ) ;
+static_assert( ( fromExecutionEvent::freeEventBits & fromExecutionEvent::missionFinished ).bits == 0u ) ;
+
+/*-----------------------------------------------------------*/
+
+/**
+ * Default Platform bundle of a Mission: FreeRTOS task and event group.
+ */
+struct DefaultMissionPlatformBundle {
+    using TaskHandle = TaskHandle_t ;
+    using EventGroup = FreeRTOSEventGroup ;
+};
+
+/**
+ * Default Behaviour bundle of a Mission: the default event layouts. Swap one type by deriving.
+ *
+ * Example usage:
+ * @code{c}
+ * struct MyBehaviour : DefaultMissionBehaviourBundle { using FromMission = MyFromMissionEvent ; } ;
+ * @endcode
+ */
+struct DefaultMissionBehaviourBundle {
+    using FromMission   = fromMissionEvent ;
+    using FromExecution = fromExecutionEvent ;
+};
+
+
+/* Shorthand for the out-of-class definitions below. */
+#define MISSION_TEMPLATE template< class Platform , class Behaviour >
+#define MISSION Mission< Platform , Behaviour >
+
+MISSION_TEMPLATE
+unsigned long MISSION::MAX_DELAY = portMAX_DELAY;
+
+MISSION_TEMPLATE
+MISSION::Mission( void (*p_task)( Execution& , void* ) , void * p_arg ,  uint32_t p_stackSize , uint32_t p_priority )
+    : task( p_task ) , arg( p_arg ) , stackSize( p_stackSize ) , priority( p_priority )
+{
+    static_assert( ( fromExecutionEvent::reservedEventBits.bits & 0xFF000000u ) == 0xFF000000u ,
+                   "FreeRTOS event groups reserve the top 8 bits - `reservedEventBits` must cover them" ) ;
 }
 
-template< class T >
-void Mission<T>::_task( void * self ){
-    auto &instance = *static_cast<Mission<T>*>( self ) ;
-    instance.task( instance.arg ) ;
+MISSION_TEMPLATE
+MISSION::Mission( void (*p_task)( Execution& , void* ) , void * p_arg )
+    : task( p_task ) , arg( p_arg )
+{
+    static_assert( ( fromExecutionEvent::reservedEventBits.bits & 0xFF000000u ) == 0xFF000000u ,
+                   "FreeRTOS event groups reserve the top 8 bits - `reservedEventBits` must cover them" ) ;
+}
 
-    // Clear the flag BEFORE deleting: vTaskDelete on the calling task never returns.
-    // `instance` must not be touched afterwards - join() may destroy it right away.
+MISSION_TEMPLATE
+void MISSION::_trampolineTask( void * self ){
+    auto &instance = *static_cast< MISSION* >( self ) ;
+    instance.task( instance.execution , instance.arg ) ;
+
     instance.taskRunning = false ;
+    /* Signal join(). After this `instance` may already be destroyed - don't touch it. */
+    instance.fromExecutionEvents.setBits( fromExecutionEvent::missionFinished.bits ) ;
     vTaskDelete( nullptr ) ;
 }
 
-template< class T >
-uint32_t Mission<T>::checkOnFlags(){
-        uint32_t result{ 0 } ;
-        xTaskNotifyWait( 0 , ~(uint32_t)0 , &result , 0 );
-        return result ;
-}
-
-template< class T >
-bool Mission<T>::notify( const uint32_t message )   {
-    auto result = xTaskNotify( taskHandle , message , eSetBits ) ;
-    if ( result != pdPASS) return false ; 
+MISSION_TEMPLATE
+bool MISSION::notifyExecution( const fromMissionEvent message )   {
+    auto result = xTaskNotify( taskHandle , message.bits , eSetBits ) ;
+    if ( result != pdPASS) return false ;
     return true ;
 }
 
-template< class T >
-bool Mission<T>::requestStop()  {
-    auto result = xTaskNotify( taskHandle , event.flags.stop , eSetBits  ) ;
-    if ( result != pdPASS) return false ; 
-    return true ;
+MISSION_TEMPLATE
+bool MISSION::requestExecutionStop()  {
+    return notifyExecution( fromMissionEvent::stopMission ) ;
 }
 
-template< class T >
-bool Mission<T>::join(){
-    if ( !taskRunning ) return true ;
-    if ( !requestStop() ) return false ;
-    // Sleep instead of yield: yield never lets a lower-priority task run.
-    while ( taskRunning ){ vTaskDelay( 1 ) ; }
+MISSION_TEMPLATE
+bool MISSION::join( const uint32_t ms ){
+    if ( !joinable ) return true ;
+    if ( taskRunning && !requestExecutionStop() ) return false ;
+
+    if ( !fromExecutionEvents.waitBits( fromExecutionEvent::missionFinished.bits , ms ) ) return false ;
+    joinable = false ;
     return true  ;
 }
 
-template< class T >
-bool Mission<T>::start() {
+MISSION_TEMPLATE
+bool MISSION::start() {
     if ( taskRunning ) return true ;
     if ( task == nullptr ) return false ;
 
-    // Set before creation so a join() right after start() can't miss the running task.
+    fromExecutionEvents.clearBits( fromExecutionEvent::missionFinished.bits ) ;
+    /* Set before creation so a join() right after start() can't miss the running task. */
     taskRunning = true ;
-    auto result  = xTaskCreate( _task , "task" , stackSize , this , priority , &taskHandle ) ;
+    joinable = true ;
+    auto result  = xTaskCreate( _trampolineTask , "task" , stackSize , this , priority , &taskHandle ) ;
     if ( result != pdPASS ) {
         taskRunning = false ;
+        joinable = false ;
         return false ;
     }
-    return true; 
-} 
-
-
-template< class T >
-bool Mission<T>::stopRequested(   ){
-    uint32_t result { 0 } ;
-    if ( !xTaskNotifyWait( 0 , event.flags.stop ,  &result , 0  )) return false ;
-    if ( result & event.flags.stop ) return true ;
-    return false ;
+    return true;
 }
 
-template< class T >
-bool Mission<T>::waitForNotify( const uint32_t waitBitMask , const uint32_t p_delay ){
+MISSION_TEMPLATE
+bool MISSION::waitForExecutionEvents( const fromExecutionEvent mask , const uint32_t ms ){
+    const uint32_t childBits = mask.bits & fromExecutionFreeSpaceMask() ;
+    if ( !childBits ) return false ;
+    return fromExecutionEvents.waitBits( childBits , ms ) ;
+}
+
+MISSION_TEMPLATE
+typename MISSION::fromExecutionEvent MISSION::takeExecutionEvents(){
+    return fromExecutionEvent { fromExecutionEvents.clearBits( fromExecutionFreeSpaceMask() ) & fromExecutionFreeSpaceMask() } ;
+}
+
+
+/*-----------------------------------------------------------*/
+
+/* Execution (execution side) */
+
+MISSION_TEMPLATE
+bool MISSION::Execution::stopRequested(){
+    constexpr fromMissionEvent stop { fromMissionEvent::stopMission } ;
+
+    /* The request may already be stored: waiting for another event uses up its notification. */
+    if ( ulTaskNotifyValueClear( nullptr , stop.bits ) & stop.bits ) return true ;
+
+    uint32_t received { 0 } ;
+    if ( !xTaskNotifyWait( 0 , stop.bits ,  &received , 0  )) return false ;
+    return static_cast< bool >( fromMissionEvent { received } & stop ) ;
+}
+
+MISSION_TEMPLATE
+bool MISSION::Execution::waitForMissionEvents( const fromMissionEvent mask , const uint32_t p_delay ){
+    /* An event may already be stored: waiting for another one uses up its notification. */
+    if ( ulTaskNotifyValueClear( nullptr , mask.bits ) & mask.bits ) return true ;
+
     uint32_t result { 0 } ;
     auto delay = ( p_delay == MAX_DELAY ) ? (  portMAX_DELAY ) : pdMS_TO_TICKS( p_delay ) ;
-    if ( !xTaskNotifyWait( 0 ,  waitBitMask , &result , delay )) return false ;
+    if ( !xTaskNotifyWait( 0 ,  mask.bits , &result , delay )) return false ;
 
-    if ( result & waitBitMask )  return true ;
+    if ( result & mask.bits )  return true ;
 
     return false  ;
-
 }
 
-template< class T >
-void Mission<T>::waitMS( const uint32_t ms ) {
+MISSION_TEMPLATE
+bool MISSION::Execution::notifyMission( const fromExecutionEvent event ){
+    const uint32_t childBits = event.bits & fromExecutionFreeSpaceMask() ;
+    if ( !childBits ) return false ;
+    return mission.fromExecutionEvents.setBits( childBits ) ;
+}
+
+
+/*-----------------------------------------------------------*/
+
+/* this-task utilities */
+
+MISSION_TEMPLATE
+void MISSION::waitMS( const uint32_t ms ) {
     vTaskDelay( pdMS_TO_TICKS( ms ) ) ;
 }
 
 
-template< class T >
-void Mission<T>::yield(){
+MISSION_TEMPLATE
+void MISSION::yield(){
     taskYIELD() ;
 }
 
-template< class T >
-bool Mission<T>::isRunning(){ return taskRunning ; }
+MISSION_TEMPLATE
+bool MISSION::isRunning(){ return taskRunning ; }
 
+MISSION_TEMPLATE
+typename MISSION::eventGroup_t &MISSION::eventGroup(){ return fromExecutionEvents ; }
+
+#undef MISSION
+#undef MISSION_TEMPLATE

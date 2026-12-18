@@ -15,6 +15,11 @@ add_library(InlineOS::esp::freertos::EventQueue ALIAS inlineos_esp_freertos_even
 target_include_directories(inlineos_esp_freertos_eventqueue INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(inlineos_esp_freertos_eventqueue INTERFACE inlineos_esp_freertos_deps InlineOS::Headers)
 
+add_library(inlineos_esp_freertos_mutex INTERFACE)
+add_library(InlineOS::esp::freertos::Mutex ALIAS inlineos_esp_freertos_mutex)
+target_include_directories(inlineos_esp_freertos_mutex INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(inlineos_esp_freertos_mutex INTERFACE inlineos_esp_freertos_deps InlineOS::Headers)
+
 add_library(inlineos_esp_freertos_mission INTERFACE)
 add_library(InlineOS::esp::freertos::Mission ALIAS inlineos_esp_freertos_mission)
 target_include_directories(inlineos_esp_freertos_mission INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -27,4 +32,5 @@ target_link_libraries(inlineos_esp_freertos INTERFACE
     InlineOS::esp::freertos::EventFlags
     InlineOS::esp::freertos::EventQueue
     InlineOS::esp::freertos::Mission
+    InlineOS::esp::freertos::Mutex
 )

@@ -1,55 +1,175 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <type_traits>
 #include "Mission.hpp"
 
 
-// ---------------------------------------------------------------- bundle
-//
-// Courier is built from one bundle - a MissionBundle ( TaskHandle , EventGroup , FromCaller , FromExecution )
-// plus:
-//   Transport - functor type: template<class Self> bool operator()( Self& ) - one transfer step ,
-//               created on use ( Transport{}( self ) ) ; false - transfer failure ( transferExhaustion )
-// FromCaller needs `pause` / `resume` , FromExecution needs `paused` / `transferExhaustion`.
-// Default Mission part: DefaultCourierBundle , provided by the implementation ( esp/freertos/Courier.cpp ).
-template< class B >
-concept CourierBundle =
-    MissionBundle< B > &&
-    requires {
-        typename B::Transport ;
-        { B::FromCaller::pause }                 -> std::same_as< const typename B::FromCaller& > ;
-        { B::FromCaller::resume }                -> std::same_as< const typename B::FromCaller& > ;
-        { B::FromExecution::paused }             -> std::same_as< const typename B::FromExecution& > ;
-        { B::FromExecution::transferExhaustion } -> std::same_as< const typename B::FromExecution& > ;
-    } ;
+/*-----------------------------------------------------------*/
+
+/**
+ * Bundles.
+ *
+ * Courier is built from the two bundles of Mission.
+ *
+ * Platform: Concept::MissionPlatform ( TaskHandle , EventGroup ).
+ *
+ * Behaviour: Concept::MissionBehaviour ( FromMission , FromExecution ) plus:
+ * - Transport: functor type with template< class Self > bool operator()( Self& ), one transfer
+ *   step. It is created on use ( Transport{}( self ) ). It returns false on a transfer failure,
+ *   reported as transferExhaustion.
+ *
+ * FromMission needs the bits `pauseMission` and `resumeMission`, FromExecution needs
+ * `executionPaused` and `transferExhaustion`.
+ *
+ * The defaults DefaultMissionPlatformBundle and DefaultCourierBehaviourBundle ( without
+ * Transport ) are provided by the implementation ( esp/freertos/Mission.cpp , Courier.cpp ).
+ */
+namespace Concept {
+    namespace detail {
+        template< class B , class = void >
+        struct IsCourierBehaviour : std::false_type {} ;
+        template< class B >
+        struct IsCourierBehaviour< B , std::void_t< typename B::Transport ,
+                                                    decltype( ( B::FromMission::pauseMission ) ) ,
+                                                    decltype( ( B::FromMission::resumeMission ) ) ,
+                                                    decltype( ( B::FromExecution::executionPaused ) ) ,
+                                                    decltype( ( B::FromExecution::transferExhaustion ) ) > >
+            : std::bool_constant< MissionBehaviour< B > &&
+                                  std::is_same_v< decltype( ( B::FromMission::pauseMission ) )         , const typename B::FromMission& > &&
+                                  std::is_same_v< decltype( ( B::FromMission::resumeMission ) )        , const typename B::FromMission& > &&
+                                  std::is_same_v< decltype( ( B::FromExecution::executionPaused ) )    , const typename B::FromExecution& > &&
+                                  std::is_same_v< decltype( ( B::FromExecution::transferExhaustion ) ) , const typename B::FromExecution& > > {} ;
+    }
+
+    /**
+     * true if B can be the Behaviour of a Courier: a valid Mission Behaviour with the Courier's
+     * bits and a Transport.
+     */
+    template< class B >
+    inline constexpr bool CourierBehaviour = detail::IsCourierBehaviour< B >::value ;
+}
 
 
-template< CourierBundle Bundle , class Self >
+/**
+ * Runs Transport in a loop in its own task. The loop can be paused, and it pauses itself after a
+ * transfer failure. Then the owner must call resumeTransfer().
+ *
+ * @param Platform What it runs on, see Concept::MissionPlatform.
+ * @param Behaviour How it works, see Concept::CourierBehaviour.
+ * @param Self Type of the owner, passed to Transport.
+ *
+ * Example usage:
+ * @code{c}
+ * struct MyTransport {
+ *     template< class Self > bool operator()( Self &self ) { return self.sendNext() ; }
+ * } ;
+ * struct MyBehaviour : DefaultCourierBehaviourBundle { using Transport = MyTransport ; } ;
+ *
+ * class Sender {
+ *     Courier< DefaultMissionPlatformBundle , MyBehaviour , Sender > courier { *this } ;
+ * public:
+ *     bool sendNext() ;
+ *     bool begin() { return courier.startTransfer() ; }
+ * } ;
+ * @endcode
+ */
+template< class Platform , class Behaviour , class Self >
 class Courier {
+    static_assert( Concept::MissionPlatform< Platform > , "Courier: Platform must provide TaskHandle , EventGroup" ) ;
+    static_assert( Concept::CourierBehaviour< Behaviour > , "Courier: Behaviour must provide FromMission ( + pauseMission , resumeMission ) , FromExecution ( + executionPaused , transferExhaustion ) , Transport" ) ;
+
 private:
-    using Mission_t          = Mission< Bundle > ;
-    using Transport          = typename Bundle::Transport ;
-    using fromCallerEvent    = typename Mission_t::fromCallerEvent ;
+    using Mission_t          = Mission< Platform , Behaviour > ;
+    using Transport          = typename Behaviour::Transport ;
+    using fromMissionEvent   = typename Mission_t::fromMissionEvent ;
     using fromExecutionEvent = typename Mission_t::fromExecutionEvent ;
 
-    static void transfer(typename Mission_t::Context &ctx, void * context);
+    /**
+     * Task function: calls Transport in a loop.
+     *
+     * @param execution Execution's view of the task.
+     * @param courier The Courier object.
+     */
+    static void transfer(typename Mission_t::Execution &execution, void * courier);
 
+    /**
+     * Reports a pause to the Mission and sleeps. Runs in the transfer task.
+     *
+     * @param execution Execution's view of the task.
+     * @param status Events reported together with `executionPaused`.
+     *
+     * @return true if the transfer was resumed, false if a stop was requested.
+     */
+    bool waitForResume(typename Mission_t::Execution &execution, fromExecutionEvent status);
+
+    Self &owner ;
+
+    /* true while the transfer task sleeps in waitForResume() and wasn't resumed yet */
+    std::atomic< bool > transferPaused { false } ;
+
+    /* declared last - its task may only run once everything above exists */
     Mission_t task ;
 public:
     using eventGroup_t = typename Mission_t::eventGroup_t ;
 
-    // `owner` is the object passed to Transport.
-    explicit Courier( Self & owner ) ;
+    /**
+     * Creates a Courier without starting the transfer, see startTransfer().
+     *
+     * @param p_owner Object passed to Transport. It must outlive the Courier.
+     */
+    explicit Courier( Self & p_owner ) ;
 
+    /**
+     * Asks the transfer task to pause and waits until it confirms, for up to 500 ms. The task
+     * confirms between two transfer steps.
+     *
+     * @return true if the transfer is paused, false if the task didn't confirm in time.
+     */
     bool pauseTransfer();
+
+    /**
+     * Resumes a transfer paused by pauseTransfer() or by a transfer failure
+     * ( `transferExhaustion` ).
+     *
+     * @return true if the task was asked to resume, false if the transfer isn't paused.
+     */
+    bool resumeTransfer();
+
+    /**
+     * Stops the transfer task and waits until it finishes. A paused transfer can be stopped too.
+     *
+     * @return true if the task finished or wasn't running.
+     */
     bool stopTransfer();
+
+    /**
+     * Starts the transfer task.
+     *
+     * @return true if the task was started or is already running.
+     */
     bool startTransfer();
 
-    // Empty `status`: returns and clears the reported bits.
-    // Otherwise: returns `status` if all its bits were reported (and clears them), an empty event if not.
-    fromExecutionEvent verifyStatus(fromExecutionEvent status = {});
+    /**
+     * Takes the events reported by the transfer task, without blocking.
+     *
+     * @param status Events to take. When empty, all events are taken and all the free bits are
+     *   cleared, including the ones set by other code through eventGroup().
+     *
+     * @return When `status` is empty: all events that were set. Otherwise `status` if all its
+     *   events were set ( they are cleared ), an empty event if not.
+     */
+    fromExecutionEvent takeTransferEvents(fromExecutionEvent status = {});
 
-    // Event group of the Mission running the transfer.
+    /**
+     * Returns the event group of the Mission running the transfer.
+     *
+     * Any code may set and read the free bits. `executionPaused` and `transferExhaustion` belong
+     * to Courier, see also Mission::eventGroup().
+     *
+     * @return Reference to the event group.
+     */
     eventGroup_t &eventGroup();
 };
 

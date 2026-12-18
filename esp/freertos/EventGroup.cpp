@@ -1,30 +1,61 @@
 #pragma once
+/* esp / FreeRTOS implementation of EventGroup. */
+#include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "Mutex.hpp"
 
-template <class GroupType>
-uint32_t EventGroup<GroupType>::MAX_DELAY = portMAX_DELAY;
+#define EVENT_GROUP_TEMPLATE template< class GroupType , class Buffer_t , class Mutex_t >
+#define EVENT_GROUP EventGroup< GroupType , Buffer_t , Mutex_t >
 
-template <class GroupType>
-etl::optional<EventGroup<GroupType>> EventGroup<GroupType>::create(GroupType &p_eventGroup, uint32_t bits) {
-    if (p_eventGroup == nullptr) return etl::nullopt;
-    return EventGroup<GroupType>{p_eventGroup};
+/* portMAX_DELAY is 64-bit on the Linux port; the API takes 32-bit ms, waitBits maps it back. */
+EVENT_GROUP_TEMPLATE
+uint32_t EVENT_GROUP::MAX_DELAY = static_cast<uint32_t>(portMAX_DELAY);
+
+EVENT_GROUP_TEMPLATE
+EVENT_GROUP::EventGroup()
+    : eventGroup_t( xEventGroupCreateStatic( &buffer ) ) {}
+
+EVENT_GROUP_TEMPLATE
+EVENT_GROUP::~EventGroup() {
+    vEventGroupDelete(eventGroup_t);
 }
 
-template <class GroupType>
-EventGroup<GroupType>::EventGroup(GroupType &p_eventGroup) 
-    : eventGroup_t(p_eventGroup) {}
+EVENT_GROUP_TEMPLATE
+GroupType &EVENT_GROUP::handle() {
+    return eventGroup_t;
+}
 
-template <class GroupType>
-bool EventGroup<GroupType>::waitBits(uint32_t message, uint32_t delay) {
+EVENT_GROUP_TEMPLATE
+bool EVENT_GROUP::waitBits(uint32_t message, uint32_t delay) {
+    /* Not under `lock`: waiting while holding it would block setBits() from other tasks (deadlock).
+     * xEventGroupWaitBits is atomic on its own. */
     const TickType_t ticks = (delay == MAX_DELAY) ? portMAX_DELAY : pdMS_TO_TICKS(delay);
     auto res = xEventGroupWaitBits(eventGroup_t, message, pdTRUE, pdTRUE, ticks);
     return (message & res) == message;
 }
 
-template <class GroupType>
-bool EventGroup<GroupType>::setBits(uint32_t message) {
-    // xEventGroupSetBits can't fail; its return value may already have the bits
-    // cleared by a woken waiter, so checking it would report false negatives.
+EVENT_GROUP_TEMPLATE
+bool EVENT_GROUP::setBits(uint32_t message) {
+    lock.lock();
+    /* xEventGroupSetBits can't fail; its return value may already have the bits
+     * cleared by a woken waiter, so checking it would report false negatives. */
     xEventGroupSetBits(eventGroup_t, message);
+    lock.unlock();
     return true;
 }
+
+EVENT_GROUP_TEMPLATE
+uint32_t EVENT_GROUP::clearBits(uint32_t message) {
+    lock.lock();
+    const uint32_t before = xEventGroupClearBits(eventGroup_t, message);
+    lock.unlock();
+    return before;
+}
+
+#undef EVENT_GROUP_TEMPLATE
+#undef EVENT_GROUP
+
+/**
+ * The EventGroup of the esp/freertos implementation.
+ */
+using FreeRTOSEventGroup = EventGroup< EventGroupHandle_t , StaticEventGroup_t , FreeRTOSMutex > ;
