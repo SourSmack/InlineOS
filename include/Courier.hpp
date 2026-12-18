@@ -1,8 +1,8 @@
 #pragma once
 
-#include <atomic>
+#include "etl/atomic.h"
 #include <cstdint>
-#include <type_traits>
+#include "etl/type_traits.h"
 #include "Mission.hpp"
 
 
@@ -29,18 +29,18 @@
 namespace Concept {
     namespace detail {
         template< class B , class = void >
-        struct IsCourierBehaviour : std::false_type {} ;
+        struct IsCourierBehaviour : etl::false_type {} ;
         template< class B >
-        struct IsCourierBehaviour< B , std::void_t< typename B::Transport ,
+        struct IsCourierBehaviour< B , etl::void_t< typename B::Transport ,
                                                     decltype( ( B::FromMission::pauseMission ) ) ,
                                                     decltype( ( B::FromMission::resumeMission ) ) ,
                                                     decltype( ( B::FromExecution::executionPaused ) ) ,
                                                     decltype( ( B::FromExecution::transferExhaustion ) ) > >
-            : std::bool_constant< MissionBehaviour< B > &&
-                                  std::is_same_v< decltype( ( B::FromMission::pauseMission ) )         , const typename B::FromMission& > &&
-                                  std::is_same_v< decltype( ( B::FromMission::resumeMission ) )        , const typename B::FromMission& > &&
-                                  std::is_same_v< decltype( ( B::FromExecution::executionPaused ) )    , const typename B::FromExecution& > &&
-                                  std::is_same_v< decltype( ( B::FromExecution::transferExhaustion ) ) , const typename B::FromExecution& > > {} ;
+            : etl::bool_constant< MissionBehaviour< B > &&
+                                  etl::is_same_v< decltype( ( B::FromMission::pauseMission ) )         , const typename B::FromMission& > &&
+                                  etl::is_same_v< decltype( ( B::FromMission::resumeMission ) )        , const typename B::FromMission& > &&
+                                  etl::is_same_v< decltype( ( B::FromExecution::executionPaused ) )    , const typename B::FromExecution& > &&
+                                  etl::is_same_v< decltype( ( B::FromExecution::transferExhaustion ) ) , const typename B::FromExecution& > > {} ;
     }
 
     /**
@@ -107,7 +107,7 @@ private:
     Self &owner ;
 
     /* true while the transfer task sleeps in waitForResume() and wasn't resumed yet */
-    std::atomic< bool > transferPaused { false } ;
+    etl::atomic< bool > transferPaused { false } ;
 
     /* declared last - its task may only run once everything above exists */
     Mission_t task ;

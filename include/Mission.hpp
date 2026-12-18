@@ -1,6 +1,6 @@
 #pragma once
 #include <cstdint>
-#include <type_traits>
+#include "etl/type_traits.h"
 #include "etl/optional.h"
 #include "etl/vector.h"
 #include "etl/atomic.h"
@@ -26,31 +26,31 @@ namespace Concept {
      */
     template< class E >
     inline constexpr bool MissionEventLayout =
-        std::is_base_of_v< BitMaskOperations< E > , E > &&
-        std::is_convertible_v< const E* , const BitMaskOperations< E >* > &&
+        etl::is_base_of_v< BitMaskOperations< E > , E > &&
+        etl::is_convertible_v< const E* , const BitMaskOperations< E >* > &&
         sizeof( E ) == sizeof( uint32_t ) &&
-        std::is_trivially_copyable_v< E > ;
+        etl::is_trivially_copyable_v< E > ;
 
     namespace detail {
         template< class E , class = void >
-        struct HasStopMission : std::false_type {} ;
+        struct HasStopMission : etl::false_type {} ;
         template< class E >
-        struct HasStopMission< E , std::void_t< decltype( ( E::stopMission ) ) > >
-            : std::is_same< decltype( ( E::stopMission ) ) , const E& > {} ;
+        struct HasStopMission< E , etl::void_t< decltype( ( E::stopMission ) ) > >
+            : etl::is_same< decltype( ( E::stopMission ) ) , const E& > {} ;
 
         template< class E , class = void >
-        struct HasExecutionBits : std::false_type {} ;
+        struct HasExecutionBits : etl::false_type {} ;
         template< class E >
-        struct HasExecutionBits< E , std::void_t< decltype( ( E::missionFinished ) ) , decltype( ( E::reservedEventBits ) ) > >
-            : std::bool_constant< std::is_same_v< decltype( ( E::missionFinished ) ) , const E& > &&
-                                  std::is_same_v< decltype( ( E::reservedEventBits ) ) , const E& > > {} ;
+        struct HasExecutionBits< E , etl::void_t< decltype( ( E::missionFinished ) ) , decltype( ( E::reservedEventBits ) ) > >
+            : etl::bool_constant< etl::is_same_v< decltype( ( E::missionFinished ) ) , const E& > &&
+                                  etl::is_same_v< decltype( ( E::reservedEventBits ) ) , const E& > > {} ;
 
         /* the values are read only when the layout has both bits */
         template< class E , class = void >
-        struct IsFromExecutionEventLayout : std::false_type {} ;
+        struct IsFromExecutionEventLayout : etl::false_type {} ;
         template< class E >
-        struct IsFromExecutionEventLayout< E , std::enable_if_t< MissionEventLayout< E > && HasExecutionBits< E >::value > >
-            : std::bool_constant< ( E::missionFinished.bits != 0u ) &&
+        struct IsFromExecutionEventLayout< E , etl::enable_if_t< MissionEventLayout< E > && HasExecutionBits< E >::value > >
+            : etl::bool_constant< ( E::missionFinished.bits != 0u ) &&
                                   ( ( E::missionFinished.bits & E::reservedEventBits.bits ) == 0u ) > {} ;
     }
 
@@ -105,15 +105,15 @@ namespace Concept {
 namespace Concept {
     namespace detail {
         template< class P , class = void >
-        struct IsMissionPlatform : std::false_type {} ;
+        struct IsMissionPlatform : etl::false_type {} ;
         template< class P >
-        struct IsMissionPlatform< P , std::void_t< typename P::TaskHandle , typename P::EventGroup > > : std::true_type {} ;
+        struct IsMissionPlatform< P , etl::void_t< typename P::TaskHandle , typename P::EventGroup > > : etl::true_type {} ;
 
         template< class B , class = void >
-        struct IsMissionBehaviour : std::false_type {} ;
+        struct IsMissionBehaviour : etl::false_type {} ;
         template< class B >
-        struct IsMissionBehaviour< B , std::void_t< typename B::FromMission , typename B::FromExecution > >
-            : std::bool_constant< FromMissionEventLayout< typename B::FromMission > &&
+        struct IsMissionBehaviour< B , etl::void_t< typename B::FromMission , typename B::FromExecution > >
+            : etl::bool_constant< FromMissionEventLayout< typename B::FromMission > &&
                                   FromExecutionEventLayout< typename B::FromExecution > > {} ;
     }
 
@@ -204,7 +204,7 @@ public:
     using eventGroup_t = typename Platform::EventGroup ;
     using fromMissionEvent = typename Behaviour::FromMission ;
     using fromExecutionEvent = typename Behaviour::FromExecution ;
-    static_assert( !std::is_same_v< fromMissionEvent , fromExecutionEvent > ,
+    static_assert( !etl::is_same_v< fromMissionEvent , fromExecutionEvent > ,
                    "Mission->execution and execution->Mission layouts must be different types (direction safety)" );
 
     /**
