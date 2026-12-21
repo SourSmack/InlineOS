@@ -152,6 +152,14 @@ public:
     bool startTransfer();
 
     /**
+     * Checks whether the transfer task runs. A transfer paused by pauseTransfer() or by a
+     * transfer failure still runs.
+     *
+     * @return true between startTransfer() and stopTransfer().
+     */
+    bool isTransferRunning();
+
+    /**
      * Takes the events reported by the transfer task, without blocking.
      *
      * @param status Events to take. When empty, all events are taken and all the free bits are

@@ -118,6 +118,11 @@ bool COURIER::startTransfer() {
 }
 
 COURIER_TEMPLATE
+bool COURIER::isTransferRunning() {
+    return task.isRunning() ;
+}
+
+COURIER_TEMPLATE
 typename COURIER::fromExecutionEvent COURIER::takeTransferEvents(fromExecutionEvent status) {
     /* Mission side: statuses reported by the transfer task through notifyMission(). */
     if (status) {
