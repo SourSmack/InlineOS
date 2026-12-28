@@ -308,7 +308,8 @@ private:
 
 public:
 
-    static  unsigned long MAX_DELAY ;
+    /* Waits forever. Constant, so the compiler can drop the check for it. */
+    static constexpr uint32_t MAX_DELAY = UINT32_MAX ;
 
     /**
      * Creates a Mission without starting it, see start().

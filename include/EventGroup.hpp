@@ -33,7 +33,8 @@ private:
     Mutex_t lock {} ;          /* guards setBits / clearBits */
 
 public:
-    static uint32_t MAX_DELAY;
+    /* Waits forever. Constant, so the compiler can drop the check for it. */
+    static constexpr uint32_t MAX_DELAY = UINT32_MAX;
 
     EventGroup() ;
     ~EventGroup() ;

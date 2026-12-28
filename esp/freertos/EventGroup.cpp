@@ -8,10 +8,6 @@
 #define EVENT_GROUP_TEMPLATE template< class GroupType , class Buffer_t , class Mutex_t >
 #define EVENT_GROUP EventGroup< GroupType , Buffer_t , Mutex_t >
 
-/* portMAX_DELAY is 64-bit on the Linux port; the API takes 32-bit ms, waitBits maps it back. */
-EVENT_GROUP_TEMPLATE
-uint32_t EVENT_GROUP::MAX_DELAY = static_cast<uint32_t>(portMAX_DELAY);
-
 EVENT_GROUP_TEMPLATE
 EVENT_GROUP::EventGroup()
     : eventGroup_t( xEventGroupCreateStatic( &buffer ) ) {}

@@ -63,9 +63,6 @@ struct DefaultMissionBehaviourBundle {
 #define MISSION Mission< Platform , Behaviour >
 
 MISSION_TEMPLATE
-unsigned long MISSION::MAX_DELAY = portMAX_DELAY;
-
-MISSION_TEMPLATE
 MISSION::Mission( void (*p_task)( Execution& , void* ) , void * p_arg ,  uint32_t p_stackSize , uint32_t p_priority )
     : task( p_task ) , arg( p_arg ) , stackSize( p_stackSize ) , priority( p_priority )
 {
