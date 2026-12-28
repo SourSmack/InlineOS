@@ -85,6 +85,7 @@ namespace Concept {
  * Platform, what it runs on:
  * - TaskHandle: task handle of the platform.
  * - EventGroup: execution -> Mission event group with setBits(), clearBits() and waitBits().
+ * - TaskStorage< StackSize >: memory of a task. Only needed when the Mission has a StackSize.
  *
  * Behaviour, how it works:
  * - FromMission: Mission -> execution layout ( Concept::FromMissionEventLayout ).
@@ -162,6 +163,14 @@ struct MissionBehaviourBundle {
 };
 
 
+namespace Concept::detail {
+    /* Memory of the task inside a Mission, nothing when it comes from the heap. */
+    template< class Platform , uint32_t StackSize >
+    struct MissionTaskStorage { using type = typename Platform::template TaskStorage< StackSize > ; } ;
+    template< class Platform >
+    struct MissionTaskStorage< Platform , 0 > { struct type {} ; } ;
+}
+
 /**
  * A task together with its two-way signalling.
  *
@@ -173,6 +182,11 @@ struct MissionBehaviourBundle {
  *
  * @param Platform What it runs on, see Concept::MissionPlatform.
  * @param Behaviour How it works, see Concept::MissionBehaviour.
+ * @param StackSize 0: the memory of the task comes from the heap, the stack size is an argument of
+ *   the constructor. Otherwise: stack size, in the unit of the platform's task creation function
+ *   ( ESP-IDF: bytes ), and the memory of the task is inside the Mission. start() and join() are then
+ *   faster and start() can't run out of memory, but the Mission takes that RAM for its whole life.
+ *   Make such a Mission global or a member, not a local variable: it has to fit the stack.
  *
  * Example usage:
  * @code{c}
@@ -193,7 +207,7 @@ struct MissionBehaviourBundle {
  * mission.join() ;    // requests the stop and waits for blink() to return
  * @endcode
  */
-template< class Platform , class Behaviour >
+template< class Platform , class Behaviour , uint32_t StackSize = 0 >
 class Mission {
     static_assert( Concept::MissionPlatform< Platform > , "Mission: Platform must provide TaskHandle , EventGroup" ) ;
     static_assert( Concept::MissionBehaviour< Behaviour > , "Mission: Behaviour must provide FromMission ( Concept::FromMissionEventLayout ) , FromExecution ( Concept::FromExecutionEventLayout )" ) ;
@@ -284,6 +298,7 @@ private:
     volatile bool taskRunning { false } ;
     /* Owner-side only: a started run that hasn't been joined yet. */
     bool joinable { false } ;
+    typename Concept::detail::MissionTaskStorage< Platform , StackSize >::type taskStorage ;   /* not initialised, start() does it */
     /* Priority of the task that waits in join(), 0 if there is none. */
     volatile uint32_t joinPriority { 0 } ;
 
@@ -314,7 +329,7 @@ public:
     static constexpr uint32_t MAX_DELAY = UINT32_MAX ;
 
     /**
-     * Creates a Mission without starting it, see start().
+     * Creates a Mission without a StackSize, without starting it, see start().
      *
      * @param p_task Task function. The execution ends when it returns.
      * @param p_arg Argument passed to the task function. It must outlive the execution.
@@ -325,7 +340,17 @@ public:
     Mission( void (*p_task)( Execution& , void* ) , void * p_arg ,  uint32_t p_stackSize , uint32_t p_priority ) ;
 
     /**
-     * Same as above, with the default stack size ( 2048 ) and priority ( 4 ).
+     * Creates a Mission with a StackSize without starting it, see start().
+     *
+     * @param p_task Task function. The execution ends when it returns.
+     * @param p_arg Argument passed to the task function. It must outlive the execution.
+     * @param p_priority Priority of the task.
+     */
+    Mission( void (*p_task)( Execution& , void* ) , void * p_arg , uint32_t p_priority ) ;
+
+    /**
+     * Same as above, with the default priority ( 4 ) and, without a StackSize, the default stack size
+     * ( 2048 ).
      *
      * @param p_task Task function. The execution ends when it returns.
      * @param p_arg Argument passed to the task function. It must outlive the execution.

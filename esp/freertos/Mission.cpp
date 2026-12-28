@@ -37,11 +37,23 @@ static_assert( ( fromExecutionEvent::freeEventBits & fromExecutionEvent::mission
 /*-----------------------------------------------------------*/
 
 /**
+ * Memory of a FreeRTOS task: control block and stack.
+ *
+ * @param StackSize Stack size, in the unit of xTaskCreateStatic() ( ESP-IDF: bytes ).
+ */
+template< uint32_t StackSize >
+struct FreeRTOSTaskStorage {
+    StaticTask_t controlBlock ;
+    StackType_t stack[ StackSize ] ;
+};
+
+/**
  * Default Platform bundle of a Mission: FreeRTOS task and event group.
  */
 struct DefaultMissionPlatformBundle {
     using TaskHandle = TaskHandle_t ;
     using EventGroup = FreeRTOSEventGroup ;
+    template< uint32_t StackSize > using TaskStorage = FreeRTOSTaskStorage< StackSize > ;
 };
 
 /**
@@ -59,13 +71,23 @@ struct DefaultMissionBehaviourBundle {
 
 
 /* Shorthand for the out-of-class definitions below. */
-#define MISSION_TEMPLATE template< class Platform , class Behaviour >
-#define MISSION Mission< Platform , Behaviour >
+#define MISSION_TEMPLATE template< class Platform , class Behaviour , uint32_t StackSize >
+#define MISSION Mission< Platform , Behaviour , StackSize >
 
 MISSION_TEMPLATE
 MISSION::Mission( void (*p_task)( Execution& , void* ) , void * p_arg ,  uint32_t p_stackSize , uint32_t p_priority )
     : task( p_task ) , arg( p_arg ) , stackSize( p_stackSize ) , priority( p_priority )
 {
+    static_assert( StackSize == 0 , "Mission: the stack size is already given by StackSize - leave it out here" ) ;
+    static_assert( ( fromExecutionEvent::reservedEventBits.bits & 0xFF000000u ) == 0xFF000000u ,
+                   "FreeRTOS event groups reserve the top 8 bits - `reservedEventBits` must cover them" ) ;
+}
+
+MISSION_TEMPLATE
+MISSION::Mission( void (*p_task)( Execution& , void* ) , void * p_arg , uint32_t p_priority )
+    : task( p_task ) , arg( p_arg ) , priority( p_priority )
+{
+    static_assert( StackSize != 0 , "Mission: give the stack size too, or use StackSize" ) ;
     static_assert( ( fromExecutionEvent::reservedEventBits.bits & 0xFF000000u ) == 0xFF000000u ,
                    "FreeRTOS event groups reserve the top 8 bits - `reservedEventBits` must cover them" ) ;
 }
@@ -81,6 +103,8 @@ MISSION::Mission( void (*p_task)( Execution& , void* ) , void * p_arg )
 MISSION_TEMPLATE
 void MISSION::_trampolineTask( void * self ){
     auto &instance = *static_cast< MISSION* >( self ) ;
+    /* xTaskCreateStatic() only returns the handle. This task may run before start() stores it. */
+    if constexpr ( StackSize != 0 ) instance.taskHandle = xTaskGetCurrentTaskHandle() ;
     instance.task( instance.execution , instance.arg ) ;
 
     instance.taskRunning = false ;
@@ -149,8 +173,14 @@ bool MISSION::start() {
     taskRunning = true ;
     joinable = true ;
     joinPriority = 0 ;
-    auto result  = xTaskCreate( _trampolineTask , "task" , stackSize , this , priority , &taskHandle ) ;
-    if ( result != pdPASS ) {
+    bool created { false } ;
+    if constexpr ( StackSize != 0 ) {
+        taskHandle = xTaskCreateStatic( _trampolineTask , "task" , StackSize , this , priority , taskStorage.stack , &taskStorage.controlBlock ) ;
+        created = taskHandle != nullptr ;
+    } else {
+        created = xTaskCreate( _trampolineTask , "task" , stackSize , this , priority , &taskHandle ) == pdPASS ;
+    }
+    if ( !created ) {
         taskRunning = false ;
         joinable = false ;
         taskHandle = nullptr ;

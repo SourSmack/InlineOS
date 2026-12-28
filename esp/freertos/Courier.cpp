@@ -48,8 +48,8 @@ struct DefaultCourierBehaviourBundle : DefaultMissionBehaviourBundle {
 
 
 /* Shorthand for the out-of-class definitions below. */
-#define COURIER_TEMPLATE template< class Platform , class Behaviour , class Self >
-#define COURIER Courier< Platform , Behaviour , Self >
+#define COURIER_TEMPLATE template< class Platform , class Behaviour , class Self , uint32_t StackSize >
+#define COURIER Courier< Platform , Behaviour , Self , StackSize >
 
 COURIER_TEMPLATE
 COURIER::Courier(Self &p_owner)

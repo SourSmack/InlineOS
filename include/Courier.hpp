@@ -59,6 +59,8 @@ namespace Concept {
  * @param Platform What it runs on, see Concept::MissionPlatform.
  * @param Behaviour How it works, see Concept::CourierBehaviour.
  * @param Self Type of the owner, passed to Transport.
+ * @param StackSize Stack size of the transfer task, kept inside the Courier. 0: 2048 from the heap.
+ *   See Mission.
  *
  * Example usage:
  * @code{c}
@@ -75,13 +77,13 @@ namespace Concept {
  * } ;
  * @endcode
  */
-template< class Platform , class Behaviour , class Self >
+template< class Platform , class Behaviour , class Self , uint32_t StackSize = 0 >
 class Courier {
     static_assert( Concept::MissionPlatform< Platform > , "Courier: Platform must provide TaskHandle , EventGroup" ) ;
     static_assert( Concept::CourierBehaviour< Behaviour > , "Courier: Behaviour must provide FromMission ( + pauseMission , resumeMission ) , FromExecution ( + executionPaused , transferExhaustion ) , Transport" ) ;
 
 private:
-    using Mission_t          = Mission< Platform , Behaviour > ;
+    using Mission_t          = Mission< Platform , Behaviour , StackSize > ;
     using Transport          = typename Behaviour::Transport ;
     using fromMissionEvent   = typename Mission_t::fromMissionEvent ;
     using fromExecutionEvent = typename Mission_t::fromExecutionEvent ;
