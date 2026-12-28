@@ -73,8 +73,10 @@ COURIER_TEMPLATE
 void COURIER::transfer(typename Mission_t::Execution &execution, void * courier) {
     auto& self = *static_cast<Courier*>(courier);
 
-    while (!execution.stopRequested()) {
-        if (execution.waitForMissionEvents(fromMissionEvent::pauseMission, 0)) {
+    for (;;) {
+        const auto requests = execution.takeMissionEvents(fromMissionEvent::stopMission | fromMissionEvent::pauseMission) ;
+        if (requests & fromMissionEvent::stopMission) return ;
+        if (requests & fromMissionEvent::pauseMission) {
             if (!self.waitForResume(execution, {})) return ;
         }
 

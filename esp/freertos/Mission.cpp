@@ -167,28 +167,35 @@ typename MISSION::fromExecutionEvent MISSION::takeExecutionEvents(){
 
 MISSION_TEMPLATE
 bool MISSION::Execution::stopRequested(){
-    constexpr fromMissionEvent stop { fromMissionEvent::stopMission } ;
+    return static_cast< bool >( takeMissionEvents( fromMissionEvent::stopMission ) ) ;
+}
 
-    /* The request may already be stored: waiting for another event uses up its notification. */
-    if ( ulTaskNotifyValueClear( nullptr , stop.bits ) & stop.bits ) return true ;
-
-    uint32_t received { 0 } ;
-    if ( !xTaskNotifyWait( 0 , stop.bits ,  &received , 0  )) return false ;
-    return static_cast< bool >( fromMissionEvent { received } & stop ) ;
+MISSION_TEMPLATE
+typename MISSION::fromMissionEvent MISSION::Execution::takeMissionEvents( const fromMissionEvent mask ){
+    /* The value holds every event that was sent and not taken yet, so one kernel call is enough. */
+    return fromMissionEvent { ulTaskNotifyValueClear( nullptr , mask.bits ) } & mask ;
 }
 
 MISSION_TEMPLATE
 bool MISSION::Execution::waitForMissionEvents( const fromMissionEvent mask , const uint32_t p_delay ){
-    /* An event may already be stored: waiting for another one uses up its notification. */
-    if ( ulTaskNotifyValueClear( nullptr , mask.bits ) & mask.bits ) return true ;
+    if ( takeMissionEvents( mask ) ) return true ;
+    if ( p_delay == 0 ) return false ;
 
-    uint32_t result { 0 } ;
-    auto delay = ( p_delay == MAX_DELAY ) ? (  portMAX_DELAY ) : msToTicks( p_delay ) ;
-    if ( !xTaskNotifyWait( 0 ,  mask.bits , &result , delay )) return false ;
+    const TickType_t delay = ( p_delay == MAX_DELAY ) ? portMAX_DELAY : msToTicks( p_delay ) ;
+    const TickType_t start = xTaskGetTickCount() ;
+    TickType_t left { delay } ;
+    for ( ;; ) {
+        uint32_t result { 0 } ;
+        if ( !xTaskNotifyWait( 0 ,  mask.bits , &result , left )) return false ;
+        if ( result ) return ( result & mask.bits ) != 0 ;
 
-    if ( result & mask.bits )  return true ;
-
-    return false  ;
+        /* Woken by an event that was already taken ( takeMissionEvents() leaves its notification ):
+         * wait for the rest of the time. */
+        if ( delay == portMAX_DELAY ) continue ;
+        const TickType_t elapsed = xTaskGetTickCount() - start ;
+        if ( elapsed >= delay ) return false ;
+        left = delay - elapsed ;
+    }
 }
 
 MISSION_TEMPLATE

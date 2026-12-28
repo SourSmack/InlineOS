@@ -236,6 +236,18 @@ public:
         bool waitForMissionEvents( const fromMissionEvent mask , const uint32_t p_delay ) ;
 
         /**
+         * Takes events sent by the Mission, without blocking. The taken ones are cleared, the
+         * others stay.
+         *
+         * Checking several events this way is cheaper than one by one.
+         *
+         * @param mask Events to take.
+         *
+         * @return The events from `mask` that were sent.
+         */
+        fromMissionEvent takeMissionEvents( const fromMissionEvent mask ) ;
+
+        /**
          * Sends events to the Mission. `missionFinished` and the reserved bits are removed from
          * `event`.
          *
