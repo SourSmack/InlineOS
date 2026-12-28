@@ -107,7 +107,7 @@ bool COURIER::resumeTransfer() {
     /* At most one resumeMission per pause - a spare one would end the next pause at once. */
     if ( !transferPaused.exchange( false ) ) return false ;
     /* Not left for the next pauseTransfer(), which would take it as its confirmation. */
-    task.waitForExecutionEvents( fromExecutionEvent::executionPaused , 0 ) ;
+    task.eventGroup().clearBits( fromExecutionEvent::executionPaused.bits ) ;
     /* A pause requested while a transfer was failing is still waiting. It would pause again. */
     task.cancelExecutionEvents( fromMissionEvent::pauseMission ) ;
     return task.notifyExecution( fromMissionEvent::resumeMission ) ;
@@ -122,7 +122,7 @@ bool COURIER::stopTransfer() {
 COURIER_TEMPLATE
 bool COURIER::startTransfer() {
     /* A confirmation left by the previous run would confirm the first pauseTransfer() too early. */
-    if ( !task.isRunning() ) task.waitForExecutionEvents( fromExecutionEvent::executionPaused , 0 ) ;
+    if ( !task.isRunning() ) task.eventGroup().clearBits( fromExecutionEvent::executionPaused.bits ) ;
     /* task.start() handles invariants */
     return  task.start() ;
 }
