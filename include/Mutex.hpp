@@ -13,7 +13,7 @@
 template< class Handle_t , class Buffer_t >
 class Mutex {
 private:
-    Buffer_t buffer {} ;   /* kernel object storage */
+    Buffer_t buffer ;      /* kernel object storage, initialised by the kernel */
     Handle_t handle ;      /* points into `buffer` */
 
 public:

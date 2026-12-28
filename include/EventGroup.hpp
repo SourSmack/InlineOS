@@ -28,7 +28,7 @@
 template< class GroupType , class Buffer_t , class Mutex_t >
 class EventGroup {
 private:
-    Buffer_t buffer {} ;       /* kernel object storage */
+    Buffer_t buffer ;          /* kernel object storage, initialised by the kernel */
     GroupType eventGroup_t ;   /* points into `buffer` */
     Mutex_t lock {} ;          /* guards setBits / clearBits */
 
