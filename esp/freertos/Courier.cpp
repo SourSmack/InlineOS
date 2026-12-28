@@ -87,13 +87,19 @@ void COURIER::transfer(typename Mission_t::Execution &execution, void * courier)
 
 COURIER_TEMPLATE
 bool COURIER::pauseTransfer() {
+    /* Already asleep, also after a transfer failure. It wouldn't confirm a second request. */
+    if ( transferPaused ) return true ;
     if ( !task.notifyExecution( fromMissionEvent::pauseMission )) return false ;
     /* Up to 5 attempts of 100 ms each for the task to report `executionPaused`. */
     constexpr uint32_t attemptMS { 100 } ;
     for ( uint8_t i { 0 } ; i < 5 ; ++i ) {
         if ( task.waitForExecutionEvents( fromExecutionEvent::executionPaused , attemptMS ) ) return true ;
     }
-    return false ;
+    /* Take the request back, otherwise the transfer would pause later, after false was returned.
+     * It may still have paused by itself after a transfer failure. */
+    if ( task.cancelExecutionEvents( fromMissionEvent::pauseMission ) ) return transferPaused ;
+    /* The task has just received it - the confirmation is on its way. */
+    return task.waitForExecutionEvents( fromExecutionEvent::executionPaused , attemptMS ) ;
 }
 
 COURIER_TEMPLATE
@@ -102,6 +108,8 @@ bool COURIER::resumeTransfer() {
     if ( !transferPaused.exchange( false ) ) return false ;
     /* Not left for the next pauseTransfer(), which would take it as its confirmation. */
     task.waitForExecutionEvents( fromExecutionEvent::executionPaused , 0 ) ;
+    /* A pause requested while a transfer was failing is still waiting. It would pause again. */
+    task.cancelExecutionEvents( fromMissionEvent::pauseMission ) ;
     return task.notifyExecution( fromMissionEvent::resumeMission ) ;
 }
 
@@ -113,6 +121,8 @@ bool COURIER::stopTransfer() {
 
 COURIER_TEMPLATE
 bool COURIER::startTransfer() {
+    /* A confirmation left by the previous run would confirm the first pauseTransfer() too early. */
+    if ( !task.isRunning() ) task.waitForExecutionEvents( fromExecutionEvent::executionPaused , 0 ) ;
     /* task.start() handles invariants */
     return  task.start() ;
 }

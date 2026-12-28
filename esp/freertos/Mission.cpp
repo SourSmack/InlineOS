@@ -102,6 +102,12 @@ bool MISSION::notifyExecution( const fromMissionEvent message )   {
 }
 
 MISSION_TEMPLATE
+bool MISSION::cancelExecutionEvents( const fromMissionEvent message ) {
+    if ( taskHandle == nullptr ) return false ;
+    return ( ulTaskNotifyValueClear( taskHandle , message.bits ) & message.bits ) != 0 ;
+}
+
+MISSION_TEMPLATE
 bool MISSION::requestExecutionStop()  {
     return notifyExecution( fromMissionEvent::stopMission ) ;
 }

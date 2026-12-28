@@ -342,6 +342,16 @@ public:
     bool notifyExecution( const fromMissionEvent message ) ;
 
     /**
+     * Takes back events sent with notifyExecution() that the execution hasn't received yet.
+     *
+     * @param message Events to take back.
+     *
+     * @return true if at least one of them was still waiting, false if the execution already
+     *   received them or there is no task.
+     */
+    bool cancelExecutionEvents( const fromMissionEvent message ) ;
+
+    /**
      * Asks the execution to stop, without waiting for it. Use join() to stop it and wait.
      *
      * @return true if the request was sent.

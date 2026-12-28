@@ -123,9 +123,10 @@ public:
 
     /**
      * Asks the transfer task to pause and waits until it confirms, for up to 500 ms. The task
-     * confirms between two transfer steps.
+     * confirms between two transfer steps. If it doesn't confirm in time, the request is taken back.
      *
-     * @return true if the transfer is paused, false if the task didn't confirm in time.
+     * @return true if the transfer is paused, also when it already was. false if it isn't running or
+     *   didn't pause in time - then it keeps running.
      */
     bool pauseTransfer();
 
