@@ -183,7 +183,7 @@ bool MISSION::Execution::waitForMissionEvents( const fromMissionEvent mask , con
     if ( ulTaskNotifyValueClear( nullptr , mask.bits ) & mask.bits ) return true ;
 
     uint32_t result { 0 } ;
-    auto delay = ( p_delay == MAX_DELAY ) ? (  portMAX_DELAY ) : pdMS_TO_TICKS( p_delay ) ;
+    auto delay = ( p_delay == MAX_DELAY ) ? (  portMAX_DELAY ) : msToTicks( p_delay ) ;
     if ( !xTaskNotifyWait( 0 ,  mask.bits , &result , delay )) return false ;
 
     if ( result & mask.bits )  return true ;
@@ -205,7 +205,7 @@ bool MISSION::Execution::notifyMission( const fromExecutionEvent event ){
 
 MISSION_TEMPLATE
 void MISSION::waitMS( const uint32_t ms ) {
-    vTaskDelay( pdMS_TO_TICKS( ms ) ) ;
+    vTaskDelay( msToTicks( ms ) ) ;
 }
 
 

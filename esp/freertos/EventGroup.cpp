@@ -3,6 +3,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "Mutex.hpp"
+#include "Ticks.hpp"
 
 #define EVENT_GROUP_TEMPLATE template< class GroupType , class Buffer_t , class Mutex_t >
 #define EVENT_GROUP EventGroup< GroupType , Buffer_t , Mutex_t >
@@ -29,7 +30,7 @@ EVENT_GROUP_TEMPLATE
 bool EVENT_GROUP::waitBits(uint32_t message, uint32_t delay) {
     /* Not under `lock`: waiting while holding it would block setBits() from other tasks (deadlock).
      * xEventGroupWaitBits is atomic on its own. */
-    const TickType_t ticks = (delay == MAX_DELAY) ? portMAX_DELAY : pdMS_TO_TICKS(delay);
+    const TickType_t ticks = (delay == MAX_DELAY) ? portMAX_DELAY : msToTicks(delay);
     auto res = xEventGroupWaitBits(eventGroup_t, message, pdTRUE, pdTRUE, ticks);
     return (message & res) == message;
 }
