@@ -32,19 +32,19 @@ Thin C++ templates for tasks, events, queues and mutexes on top of an RTOS.
 | Operation | ESP32-C3: InlineOS | ESP32-C3: FreeRTOS | Result | ESP32: InlineOS | ESP32: FreeRTOS | Result |
 | --- | ---: | ---: | --- | ---: | ---: | --- |
 | **Events between a Mission and its task** | | | | | | |
-| notifyExecution() | 84 | 83 | tie | 128 | 126 | 2% slower |
+| notifyExecution() | 84 | 83 | tie | 128 | 126 | FreeRTOS 2% faster |
 | waitForExecutionEvents() | 138 | 138 | tie | 147 | 147 | tie |
 | takeExecutionEvents() | 70 | 70 | tie | 107 | 107 | tie |
 | Execution::stopRequested() | 73 | 73 | tie | 127 | 127 | tie |
 | waitForMissionEvents(), nothing sent | 72 | 72 | tie | 127 | 127 | tie |
 | waitForMissionEvents(), event ready | 76 | 76 | tie | 128 | 128 | tie |
 | Execution::notifyMission() | 118 | 117 | tie | 192 | 191 | tie |
-| event to the task and back | 1495 | 1467 | 2% slower | 3060 | 3039 | 1% slower |
+| event to the task and back | 1495 | 1467 | FreeRTOS 2% faster | 3060 | 3039 | FreeRTOS 1% faster |
 | **Task life** | | | | | | |
-| start() + join() | 5497 | 5213 | 5% slower | 8033 | 7597 | 6% slower |
-| start() + join(), low-priority caller | 6362 | 5884 | 8% slower | 9707 | 9019 | 8% slower |
-| same with StackSize | 3746 | 3476 | 8% slower | 5752 | 5313 | 8% slower |
-| same with StackSize, low-priority caller | 4582 | 4147 | 10% slower | 7386 | 6735 | 10% slower |
+| start() + join() | 5497 | 5213 | FreeRTOS 5% faster | 8033 | 7597 | FreeRTOS 6% faster |
+| start() + join(), low-priority caller | 6362 | 5884 | FreeRTOS 8% faster | 9707 | 9019 | FreeRTOS 8% faster |
+| same with StackSize | 3746 | 3476 | FreeRTOS 8% faster | 5752 | 5313 | FreeRTOS 8% faster |
+| same with StackSize, low-priority caller | 4582 | 4147 | FreeRTOS 10% faster | 7386 | 6735 | FreeRTOS 10% faster |
 | **EventGroup** | | | | | | |
 | setBits() | 117 | 117 | tie | 191 | 191 | tie |
 | clearBits() | 60 | 60 | tie | 106 | 106 | tie |
@@ -56,9 +56,9 @@ Thin C++ templates for tasks, events, queues and mutexes on top of an RTOS.
 | **EventQueue** | | | | | | |
 | receive(), item ready | 109 | 109 | tie | 180 | 180 | tie |
 | **Courier** | | | | | | |
-| one turn of the transfer loop | 89 | 86 | 3% slower | 139 | 142 | 2% faster |
+| one turn of the transfer loop | 89 | 86 | FreeRTOS 3% faster | 139 | 142 | InlineOS 2% faster |
 | takeTransferEvents() | 70 | 70 | tie | 107 | 107 | tie |
-| pauseTransfer() + resumeTransfer() | 1686 | 1494 | 13% slower | 3334 | 3062 | 9% slower |
+| pauseTransfer() + resumeTransfer() | 1686 | 1494 | FreeRTOS 13% faster | 3334 | 3062 | FreeRTOS 9% faster |
 | **BitMaskOperations** | | | | | | |
 | (a \| b) & ~c and == | 6 | 6 | tie | 8 | 8 | tie |
 <!-- table:end -->

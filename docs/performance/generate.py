@@ -41,12 +41,17 @@ def mean_change(pairs):
     return 100 * (math.exp(statistics.mean(math.log(a / b) for a, b in pairs)) - 1)
 
 
-def verdict(pair):
+def is_tie(pair):
     """One instruction is the resolution of the comparison."""
-    difference = pair[0] - pair[1]
-    if abs(difference) <= 1:
+    return abs(pair[0] - pair[1]) <= 1
+
+
+def verdict(pair, system):
+    """Names the winner, so it is clear who is faster."""
+    if is_tie(pair):
         return "tie"
-    return f"{abs(change(pair)):.0f}% {'slower' if difference > 0 else 'faster'}"
+    winner = "InlineOS" if pair[0] < pair[1] else system
+    return f"{winner} {100 * (max(pair) / min(pair) - 1):.0f}% faster"
 
 
 def operations(data):
@@ -62,7 +67,7 @@ def hero(data):
     median, mean = statistics.median(changes), mean_change(pairs)
     worst = round(max(changes))
     worst_name = max((change(op[chip["id"]]), op["short"] if "short" in op else op["name"]) for op in operations(data) for chip in data["chips"])[1]
-    ties = sum(verdict(pair) == "tie" for pair in pairs)
+    ties = sum(is_tie(pair) for pair in pairs)
     low, high = min(-3, math.floor(min(changes)) - 1), max(14, math.ceil(max(changes)) + 1)
     width, height, left, right, base = 1000, 430, 40, 960, 374
     unit = (right - left) / (high - low)
@@ -98,7 +103,7 @@ def hero(data):
                 f'<g transform="translate(662 178)"><text font-size="58" class="h n">{mean:+.0f}%</text><text y="28" font-size="16" class="s">mean overhead</text></g>'
                 f'<g transform="translate(824 178)"><text font-size="58" class="h n">{ties}<tspan font-size="28" class="s"> /{len(pairs)}</tspan></text><text y="28" font-size="16" class="s">dead heats</text></g>'
                 f'<path d="M{left} {base}H{right}" stroke="{theme["line"]}" stroke-width="2"/>{ticks}'
-                f'<text x="{right}" y="{base + 46}" text-anchor="end" font-size="15" class="s">InlineOS slower →</text>'
+                f'<text x="{right}" y="{base + 46}" text-anchor="end" font-size="15" class="s">{data["system"]} faster →</text>'
                 f'<text x="{left}" y="{base + 46}" font-size="15" class="s">← InlineOS faster</text>'
                 f'<text x="{left + (worst - low) * unit:.1f}" y="{base - 30}" text-anchor="middle" font-size="14" class="s">{escape(worst_name)}</text>'
                 + '<clipPath id="c"><rect y="112" width="1000" height="318"/></clipPath><g clip-path="url(#c)">' + "".join(f'<circle class="b" cx="{x:.1f}" cy="{y:.1f}" r="{radius}" fill="{theme["lib"]}" style="animation-delay:{delay:.2f}s"/>' for x, y, delay in balls) + "</g>")
@@ -110,7 +115,7 @@ def hero(data):
 
 
 def race(system, data, chip):
-    width, left, right, row, head = 1000, 372, 760, 34, 44
+    width, left, right, row, head = 1000, 326, 692, 34, 44
     track = right - left
     top = 92
     height = top + sum(head + row * len(group["operations"]) for group in data["groups"]) + 26
@@ -139,9 +144,10 @@ def race(system, data, chip):
                     length = track * best / value
                     rows += (f'<rect x="{left}" y="{middle + offset:.0f}" width="{track}" height="8" fill="{theme["track"]}"/>'
                              f'<g clip-path="url(#c)"><rect class="r" style="--l:-{length + 6:.0f}px" x="{left - 4}" y="{middle + offset:.0f}" width="{length + 4:.1f}" height="8" rx="4" fill="{color}"/></g>')
-                result = verdict(pair)
+                result = verdict(pair, data["system"])
+                medal = "" if is_tie(pair) else f'<circle class="v" cx="{right + 124}" cy="{middle:.0f}" r="5" fill="{theme["lib"] if pair[0] < pair[1] else theme["ref"]}"/>'
                 rows += (f'<text x="{right + 14}" y="{middle + 5:.0f}" font-size="15" class="n">{pair[0]} / {pair[1]}</text>'
-                         f'<text x="{width}" y="{middle + 5:.0f}" font-size="15" text-anchor="end" class="v {"s" if result == "tie" else "h"}">{result}</text>')
+                         f'{medal}<text x="{right + 137}" y="{middle + 5:.0f}" font-size="15" class="v {"s" if result == "tie" else "h"}">{result}</text>')
                 y += row
         clips = f'<clipPath id="c"><rect x="{left}" y="0" width="{track}" height="{height}"/></clipPath>'
         line = "".join(f'<rect x="{right + (i % 2) * 4}" y="{top + i * 4}" width="4" height="4" fill="{theme["ink"]}"/>' for i in range((height - top - 22) // 4))
@@ -198,7 +204,7 @@ def table(data):
         lines.append(f"| **{group['name']}** |" + " | | |" * len(chips))
         for op in group["operations"]:
             name = op["name"].replace("|", "\\|")
-            lines.append(f"| {name} | " + " | ".join(f"{op[c['id']][0]} | {op[c['id']][1]} | {verdict(op[c['id']])}" for c in chips) + " |")
+            lines.append(f"| {name} | " + " | ".join(f"{op[c['id']][0]} | {op[c['id']][1]} | {verdict(op[c['id']], data['system'])}" for c in chips) + " |")
     return "\n".join(lines)
 
 
