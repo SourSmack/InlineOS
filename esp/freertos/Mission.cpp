@@ -118,9 +118,13 @@ bool MISSION::join( const uint32_t ms ){
     if ( taskRunning && !requestExecutionStop() ) return false ;
 
     if ( !fromExecutionEvents.waitBits( fromExecutionEvent::missionFinished.bits , ms ) ) return false ;
-    /* Only the way from setBits() to vTaskSuspend() is left. A delay, not a yield: the task may have
-     * a lower priority than the caller. */
-    while ( eTaskGetState( taskHandle ) != eSuspended ) vTaskDelay( 1 ) ;
+    /* Only the way from setBits() to vTaskSuspend() is left. The task may have a lower priority than
+     * the caller, so it gets the same one: then a yield is enough and there is no need to wait a tick. */
+    if ( eTaskGetState( taskHandle ) != eSuspended ) {
+        const UBaseType_t callerPriority = uxTaskPriorityGet( nullptr ) ;
+        if ( uxTaskPriorityGet( taskHandle ) < callerPriority ) vTaskPrioritySet( taskHandle , callerPriority ) ;
+        while ( eTaskGetState( taskHandle ) != eSuspended ) taskYIELD() ;
+    }
     vTaskDelete( taskHandle ) ;
     taskHandle = nullptr ;
     joinable = false ;
