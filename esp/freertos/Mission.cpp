@@ -84,6 +84,10 @@ void MISSION::_trampolineTask( void * self ){
     instance.task( instance.execution , instance.arg ) ;
 
     instance.taskRunning = false ;
+    /* setBits() wakes join(). With the same priority it doesn't preempt this task, which can then
+     * suspend right away instead of being switched out and back in once more. */
+    const UBaseType_t joinPriority = instance.joinPriority ;
+    if ( joinPriority > instance.priority ) vTaskPrioritySet( nullptr , joinPriority ) ;
     instance.fromExecutionEvents.setBits( fromExecutionEvent::missionFinished.bits ) ;
     /* The task doesn't delete itself: join() waits until it is suspended and then deletes it. So
      * `taskHandle` stays valid until then, and join() can't return while this task still runs. */
@@ -112,13 +116,18 @@ bool MISSION::requestExecutionStop()  {
 MISSION_TEMPLATE
 bool MISSION::join( const uint32_t ms ){
     if ( !joinable ) return true ;
+    const UBaseType_t callerPriority = uxTaskPriorityGet( nullptr ) ;
+    joinPriority = callerPriority ;   /* before the request, see _trampolineTask() */
     if ( taskRunning && !requestExecutionStop() ) return false ;
 
-    if ( !fromExecutionEvents.waitBits( fromExecutionEvent::missionFinished.bits , ms ) ) return false ;
-    /* Only the way from setBits() to vTaskSuspend() is left. The task may have a lower priority than
-     * the caller, so it gets the same one: then a yield is enough and there is no need to wait a tick. */
+    if ( !fromExecutionEvents.waitBits( fromExecutionEvent::missionFinished.bits , ms ) ) {
+        joinPriority = 0 ;
+        return false ;
+    }
+    /* Usually already suspended. Otherwise only the way from setBits() to vTaskSuspend() is left: the
+     * task was finishing before join() was called, runs on the other core or was switched out. With
+     * the priority of the caller a yield is enough and there is no need to wait a tick. */
     if ( eTaskGetState( taskHandle ) != eSuspended ) {
-        const UBaseType_t callerPriority = uxTaskPriorityGet( nullptr ) ;
         if ( uxTaskPriorityGet( taskHandle ) < callerPriority ) vTaskPrioritySet( taskHandle , callerPriority ) ;
         while ( eTaskGetState( taskHandle ) != eSuspended ) taskYIELD() ;
     }
@@ -139,6 +148,7 @@ bool MISSION::start() {
     /* Set before creation so a join() right after start() can't miss the running task. */
     taskRunning = true ;
     joinable = true ;
+    joinPriority = 0 ;
     auto result  = xTaskCreate( _trampolineTask , "task" , stackSize , this , priority , &taskHandle ) ;
     if ( result != pdPASS ) {
         taskRunning = false ;

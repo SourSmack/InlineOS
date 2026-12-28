@@ -284,6 +284,8 @@ private:
     volatile bool taskRunning { false } ;
     /* Owner-side only: a started run that hasn't been joined yet. */
     bool joinable { false } ;
+    /* Priority of the task that waits in join(), 0 if there is none. */
+    volatile uint32_t joinPriority { 0 } ;
 
 
 
