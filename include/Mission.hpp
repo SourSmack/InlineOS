@@ -365,7 +365,7 @@ public:
     /**
      * Creates the task and runs the task function in it.
      *
-     * @return true if the task was created or is already running. false if there is no task
+     * @return true if the task was created. false if it is already running, there is no task
      *   function or the task couldn't be created.
      */
     bool start() ;

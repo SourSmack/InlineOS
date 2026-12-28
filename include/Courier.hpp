@@ -147,7 +147,7 @@ public:
     /**
      * Starts the transfer task.
      *
-     * @return true if the task was started or is already running.
+     * @return true if the task was started. false if it is already running or couldn't be created.
      */
     bool startTransfer();
 

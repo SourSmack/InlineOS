@@ -123,7 +123,7 @@ bool MISSION::join( const uint32_t ms ){
 
 MISSION_TEMPLATE
 bool MISSION::start() {
-    if ( taskRunning ) return true ;
+    if ( taskRunning ) return false ;
     if ( task == nullptr ) return false ;
     /* The previous execution returned by itself and wasn't joined: clean it up first. */
     if ( !join() ) return false ;
