@@ -5,10 +5,11 @@
 /**
  * Event group interface. The implementation is provided by the platform
  * ( <platform>/EventGroup.cpp ). In esp/freertos: FreeRTOSEventGroup = EventGroup<
- * EventGroupHandle_t , StaticEventGroup_t , FreeRTOSMutex >.
+ * EventGroupHandle_t , StaticEventGroup_t , NoMutex >.
  *
  * The kernel object lives in a static buffer inside this object, so no heap is used and the owner
- * only holds one EventGroup member. setBits() and clearBits() are serialised by Mutex_t.
+ * only holds one EventGroup member. setBits() and clearBits() are serialised by Mutex_t, which may be
+ * empty ( NoMutex ) when the platform's operations are atomic on their own.
  *
  * The object must never be copied or moved, because the handle points into its own buffer.
  *

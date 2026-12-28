@@ -87,13 +87,15 @@ void MISSION::_trampolineTask( void * self ){
     instance.task( instance.execution , instance.arg ) ;
 
     instance.taskRunning = false ;
-    /* Signal join(). After this `instance` may already be destroyed - don't touch it. */
     instance.fromExecutionEvents.setBits( fromExecutionEvent::missionFinished.bits ) ;
-    vTaskDelete( nullptr ) ;
+    /* The task doesn't delete itself: join() waits until it is suspended and then deletes it. So
+     * `taskHandle` stays valid until then, and join() can't return while this task still runs. */
+    for ( ;; ) vTaskSuspend( nullptr ) ;
 }
 
 MISSION_TEMPLATE
 bool MISSION::notifyExecution( const fromMissionEvent message )   {
+    if ( taskHandle == nullptr ) return false ;   /* not started yet, or already joined */
     auto result = xTaskNotify( taskHandle , message.bits , eSetBits ) ;
     if ( result != pdPASS) return false ;
     return true ;
@@ -110,6 +112,11 @@ bool MISSION::join( const uint32_t ms ){
     if ( taskRunning && !requestExecutionStop() ) return false ;
 
     if ( !fromExecutionEvents.waitBits( fromExecutionEvent::missionFinished.bits , ms ) ) return false ;
+    /* Only the way from setBits() to vTaskSuspend() is left. A delay, not a yield: the task may have
+     * a lower priority than the caller. */
+    while ( eTaskGetState( taskHandle ) != eSuspended ) vTaskDelay( 1 ) ;
+    vTaskDelete( taskHandle ) ;
+    taskHandle = nullptr ;
     joinable = false ;
     return true  ;
 }
@@ -118,6 +125,8 @@ MISSION_TEMPLATE
 bool MISSION::start() {
     if ( taskRunning ) return true ;
     if ( task == nullptr ) return false ;
+    /* The previous execution returned by itself and wasn't joined: clean it up first. */
+    if ( !join() ) return false ;
 
     fromExecutionEvents.clearBits( fromExecutionEvent::missionFinished.bits ) ;
     /* Set before creation so a join() right after start() can't miss the running task. */
@@ -127,6 +136,7 @@ bool MISSION::start() {
     if ( result != pdPASS ) {
         taskRunning = false ;
         joinable = false ;
+        taskHandle = nullptr ;
         return false ;
     }
     return true;

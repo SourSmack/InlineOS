@@ -56,6 +56,16 @@ uint32_t EVENT_GROUP::clearBits(uint32_t message) {
 #undef EVENT_GROUP
 
 /**
+ * Mutex_t of an event group that needs no mutex: xEventGroupSetBits() and xEventGroupClearBits() are
+ * atomic on their own. A real one would also be unsafe here: setBits() wakes the waiter before it
+ * unlocks, and the waiter may destroy the event group.
+ */
+struct NoMutex {
+    void lock() {}
+    void unlock() {}
+} ;
+
+/**
  * The EventGroup of the esp/freertos implementation.
  */
-using FreeRTOSEventGroup = EventGroup< EventGroupHandle_t , StaticEventGroup_t , FreeRTOSMutex > ;
+using FreeRTOSEventGroup = EventGroup< EventGroupHandle_t , StaticEventGroup_t , NoMutex > ;

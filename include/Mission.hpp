@@ -332,11 +332,12 @@ public:
     Mission &operator=( const Mission & ) = delete ;
 
     /**
-     * Sends events to the execution. May only be called after start() created the task.
+     * Sends events to the execution.
      *
      * @param message Events to set in the notification value of the task.
      *
-     * @return true if the events were sent.
+     * @return true if the events were sent, false if there is no task ( before start() or after
+     *   join() ).
      */
     bool notifyExecution( const fromMissionEvent message ) ;
 
@@ -348,7 +349,11 @@ public:
     bool requestExecutionStop()  ;
 
     /**
-     * Asks the execution to stop and blocks until the task function returns.
+     * Asks the execution to stop, blocks until the task function returns and deletes the task. The
+     * Mission may be destroyed right after that.
+     *
+     * An execution that returned by itself keeps its task ( suspended ) and stack until join(), the
+     * next start() or the destructor.
      *
      * @param ms Maximum time to wait, in milliseconds. MAX_DELAY waits forever.
      *
