@@ -1,0 +1,279 @@
+{
+ "system": "FreeRTOS",
+ "version": "ESP-IDF v5.5.7, GCC 14.4.0",
+ "library": "c17ebbe",
+ "date": "2026-12-28",
+ "unit": "instructions",
+ "optimization": "-O2",
+ "chips": [
+  {
+   "id": "esp32c3",
+   "name": "ESP32-C3",
+   "core": "RISC-V"
+  },
+  {
+   "id": "esp32",
+   "name": "ESP32",
+   "core": "Xtensa, dual core"
+  }
+ ],
+ "groups": [
+  {
+   "name": "Events between a Mission and its task",
+   "operations": [
+    {
+     "name": "notifyExecution()",
+     "esp32c3": [84, 83],
+     "esp32": [128, 126]
+    },
+    {
+     "name": "waitForExecutionEvents()",
+     "esp32c3": [138, 138],
+     "esp32": [147, 147]
+    },
+    {
+     "name": "takeExecutionEvents()",
+     "esp32c3": [70, 70],
+     "esp32": [107, 107]
+    },
+    {
+     "name": "Execution::stopRequested()",
+     "esp32c3": [73, 73],
+     "esp32": [127, 127]
+    },
+    {
+     "name": "waitForMissionEvents(), nothing sent",
+     "esp32c3": [72, 72],
+     "esp32": [127, 127]
+    },
+    {
+     "name": "waitForMissionEvents(), event ready",
+     "esp32c3": [76, 76],
+     "esp32": [128, 128]
+    },
+    {
+     "name": "Execution::notifyMission()",
+     "esp32c3": [118, 117],
+     "esp32": [192, 191]
+    },
+    {
+     "name": "event to the task and back",
+     "esp32c3": [1495, 1467],
+     "esp32": [3060, 3039]
+    }
+   ]
+  },
+  {
+   "name": "Task life",
+   "operations": [
+    {
+     "name": "start() + join()",
+     "esp32c3": [5497, 5213],
+     "esp32": [8033, 7597]
+    },
+    {
+     "name": "start() + join(), low-priority caller",
+     "esp32c3": [6362, 5884],
+     "esp32": [9707, 9019]
+    },
+    {
+     "name": "same with StackSize",
+     "esp32c3": [3746, 3476],
+     "esp32": [5752, 5313]
+    },
+    {
+     "name": "same with StackSize, low-priority caller",
+     "esp32c3": [4582, 4147],
+     "esp32": [7386, 6735]
+    }
+   ]
+  },
+  {
+   "name": "EventGroup",
+   "operations": [
+    {
+     "name": "setBits()",
+     "esp32c3": [117, 117],
+     "esp32": [191, 191]
+    },
+    {
+     "name": "clearBits()",
+     "esp32c3": [60, 60],
+     "esp32": [106, 106]
+    },
+    {
+     "name": "waitBits(), bit ready",
+     "esp32c3": [138, 138],
+     "esp32": [147, 147]
+    },
+    {
+     "name": "create + destroy",
+     "esp32c3": [134, 134],
+     "esp32": [220, 220]
+    }
+   ]
+  },
+  {
+   "name": "Mutex",
+   "operations": [
+    {
+     "name": "lock() + unlock()",
+     "esp32c3": [226, 226],
+     "esp32": [522, 522]
+    },
+    {
+     "name": "create + destroy",
+     "esp32c3": [250, 250],
+     "esp32": [470, 470]
+    }
+   ]
+  },
+  {
+   "name": "EventQueue",
+   "operations": [
+    {
+     "name": "receive(), item ready",
+     "esp32c3": [109, 109],
+     "esp32": [180, 180]
+    }
+   ]
+  },
+  {
+   "name": "Courier",
+   "operations": [
+    {
+     "name": "one turn of the transfer loop",
+     "esp32c3": [89, 86],
+     "esp32": [139, 142]
+    },
+    {
+     "name": "takeTransferEvents()",
+     "esp32c3": [70, 70],
+     "esp32": [107, 107]
+    },
+    {
+     "name": "pauseTransfer() + resumeTransfer()",
+     "short": "pause + resume",
+     "esp32c3": [1686, 1494],
+     "esp32": [3334, 3062]
+    }
+   ]
+  },
+  {
+   "name": "BitMaskOperations",
+   "operations": [
+    {
+     "name": "(a | b) & ~c and ==",
+     "esp32c3": [6, 6],
+     "esp32": [8, 8]
+    }
+   ]
+  }
+ ],
+ "other_optimizations": {
+  "Os": {
+   "esp32c3": [
+    [94, 93],
+    [169, 157],
+    [77, 77],
+    [81, 81],
+    [80, 80],
+    [82, 81],
+    [143, 142],
+    [1633, 1569],
+    [5820, 5490],
+    [6754, 6187],
+    [3935, 3630],
+    [4833, 4327],
+    [142, 142],
+    [67, 67],
+    [169, 157],
+    [155, 155],
+    [269, 269],
+    [300, 300],
+    [132, 132],
+    [96, 97],
+    [77, 77],
+    [1850, 1595],
+    [6, 6]
+   ],
+   "esp32": [
+    [128, 126],
+    [163, 153],
+    [111, 111],
+    [134, 134],
+    [133, 133],
+    [134, 134],
+    [200, 199],
+    [3180, 3109],
+    [8330, 7817],
+    [10012, 9240],
+    [5930, 5417],
+    [7550, 6840],
+    [199, 199],
+    [109, 109],
+    [163, 153],
+    [224, 224],
+    [514, 514],
+    [485, 485],
+    [181, 181],
+    [142, 143],
+    [111, 111],
+    [3472, 3137],
+    [6, 6]
+   ]
+  },
+  "Og": {
+   "esp32c3": [
+    [117, 108],
+    [180, 156],
+    [99, 86],
+    [106, 91],
+    [120, 89],
+    [118, 91],
+    [149, 130],
+    [1818, 1716],
+    [6339, 5994],
+    [7402, 6766],
+    [4280, 3929],
+    [5343, 4701],
+    [136, 130],
+    [87, 81],
+    [168, 156],
+    [165, 149],
+    [286, 273],
+    [361, 345],
+    [146, 140],
+    [115, 104],
+    [111, 86],
+    [2089, 1743],
+    [6, 6]
+   ],
+   "esp32": [
+    [137, 130],
+    [178, 158],
+    [120, 109],
+    [144, 132],
+    [147, 132],
+    [147, 133],
+    [223, 196],
+    [3420, 3190],
+    [8825, 8318],
+    [10604, 9784],
+    [6150, 5601],
+    [7929, 7067],
+    [202, 196],
+    [114, 108],
+    [168, 158],
+    [234, 226],
+    [533, 514],
+    [560, 530],
+    [190, 181],
+    [148, 143],
+    [138, 109],
+    [3643, 3213],
+    [6, 6]
+   ]
+  }
+ }
+}
